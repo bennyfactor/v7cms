@@ -1,16 +1,10 @@
 # frozen_string_literal: true
 
 require 'builder'
-require 'fileutils'
-require 'logger'
 
 module V7CMS
   class FeedGenerator
     FEED_LIMIT = 20
-
-    def self.logger
-      @logger ||= Logger.new(STDOUT)
-    end
 
     def self.generate_rss
       new.generate_rss
@@ -18,10 +12,6 @@ module V7CMS
 
     def self.generate_atom
       new.generate_atom
-    end
-
-    def self.write_feeds
-      new.write_feeds
     end
 
     def initialize(base_url: nil)
@@ -87,40 +77,7 @@ module V7CMS
       end
     end
 
-    def write_feeds
-      ensure_public_directory_exists
-
-      rss_success = write_rss_feed
-      atom_success = write_atom_feed
-
-      rss_success && atom_success
-    end
-
     private
-
-    def write_rss_feed
-      begin
-        File.write(rss_file_path, generate_rss)
-        self.class.logger.info("Generated RSS feed")
-        true
-      rescue => e
-        self.class.logger.error("Failed to generate RSS feed: #{e.message}")
-        self.class.logger.error(e.backtrace.join("\n"))
-        false
-      end
-    end
-
-    def write_atom_feed
-      begin
-        File.write(atom_file_path, generate_atom)
-        self.class.logger.info("Generated Atom feed")
-        true
-      rescue => e
-        self.class.logger.error("Failed to generate Atom feed: #{e.message}")
-        self.class.logger.error(e.backtrace.join("\n"))
-        false
-      end
-    end
 
     def site_url
       @base_url || ENV.fetch('SITE_URL', 'http://localhost:9292')
@@ -128,19 +85,6 @@ module V7CMS
 
     def post_url(post)
       "#{site_url}/posts/#{post.slug}"
-    end
-
-    def rss_file_path
-      File.join(Dir.pwd, 'public', 'feed.xml')
-    end
-
-    def atom_file_path
-      File.join(Dir.pwd, 'public', 'atom.xml')
-    end
-
-    def ensure_public_directory_exists
-      public_dir = File.join(Dir.pwd, 'public')
-      FileUtils.mkdir_p(public_dir) unless Dir.exist?(public_dir)
     end
   end
 end

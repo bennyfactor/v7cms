@@ -70,9 +70,6 @@ RUN a2dissite 000-default.conf
 # Set up database
 RUN bundle exec rake db:migrate RACK_ENV=production
 
-# Generate feeds
-RUN bundle exec rake feeds:regenerate RACK_ENV=production
-
 # Ensure proper permissions
 RUN chown -R www-data:www-data /var/www/v7cms
 RUN chmod +x /var/www/v7cms/index.fcgi

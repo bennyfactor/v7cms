@@ -26,18 +26,6 @@ RSpec.describe FeedGenerator do
     end
   end
 
-  before do
-    # Clean up any existing feed files
-    FileUtils.rm_f(File.join(Dir.pwd, 'public', 'feed.xml'))
-    FileUtils.rm_f(File.join(Dir.pwd, 'public', 'atom.xml'))
-  end
-
-  after do
-    # Clean up generated feed files
-    FileUtils.rm_f(File.join(Dir.pwd, 'public', 'feed.xml'))
-    FileUtils.rm_f(File.join(Dir.pwd, 'public', 'atom.xml'))
-  end
-
   describe '#generate_rss' do
     it 'generates valid XML' do
       rss = FeedGenerator.generate_rss
@@ -72,7 +60,7 @@ RSpec.describe FeedGenerator do
       rss = FeedGenerator.generate_rss
       doc = Nokogiri::XML(rss)
       link = doc.at_xpath('//channel/link').text
-      expect(link).to match(/http/)
+      expect(link).to include('http')
     end
 
     it 'includes language tag' do
@@ -206,7 +194,7 @@ RSpec.describe FeedGenerator do
       atom = FeedGenerator.generate_atom
       doc = Nokogiri::XML(atom)
       link = doc.at_xpath('//xmlns:feed/xmlns:link[not(@rel="self")]', 'xmlns' => 'http://www.w3.org/2005/Atom')
-      expect(link['href']).to match(/http/)
+      expect(link['href']).to include('http')
     end
 
     it 'includes self link' do
@@ -288,44 +276,6 @@ RSpec.describe FeedGenerator do
     end
   end
 
-  describe '#write_feeds' do
-    it 'writes RSS feed to public/feed.xml' do
-      FeedGenerator.write_feeds
-
-      feed_path = File.join(Dir.pwd, 'public', 'feed.xml')
-      expect(File.exist?(feed_path)).to be true
-    end
-
-    it 'writes Atom feed to public/atom.xml' do
-      FeedGenerator.write_feeds
-
-      atom_path = File.join(Dir.pwd, 'public', 'atom.xml')
-      expect(File.exist?(atom_path)).to be true
-    end
-
-    it 'creates public directory if it does not exist' do
-      public_dir = File.join(Dir.pwd, 'public')
-      FileUtils.rm_rf(public_dir) if Dir.exist?(public_dir)
-
-      FeedGenerator.write_feeds
-
-      expect(Dir.exist?(public_dir)).to be true
-    end
-
-    it 'overwrites existing feed files' do
-      FeedGenerator.write_feeds
-      original_rss = File.read(File.join(Dir.pwd, 'public', 'feed.xml'))
-
-      # Change a setting
-      setting.update!(site_title: 'Updated Blog')
-      FeedGenerator.write_feeds
-
-      updated_rss = File.read(File.join(Dir.pwd, 'public', 'feed.xml'))
-      expect(updated_rss).not_to eq(original_rss)
-      expect(updated_rss).to include('Updated Blog')
-    end
-  end
-
   describe '.generate_rss' do
     it 'returns RSS XML string' do
       rss = FeedGenerator.generate_rss
@@ -342,88 +292,23 @@ RSpec.describe FeedGenerator do
     end
   end
 
-  describe '.write_feeds' do
-    it 'writes both feeds' do
-      FeedGenerator.write_feeds
+  describe 'static feed files' do
+    it 'are not written when a published post or the settings are saved' do
+      # Spy on the writes instead of checking the files, so feeds left in a
+      # checkout from an older version cannot affect the result.
+      allow(File).to receive(:write).and_call_original
+      expect(File).not_to receive(:write).with(a_string_ending_with('feed.xml'), any_args)
+      expect(File).not_to receive(:write).with(a_string_ending_with('atom.xml'), any_args)
 
-      expect(File.exist?(File.join(Dir.pwd, 'public', 'feed.xml'))).to be true
-      expect(File.exist?(File.join(Dir.pwd, 'public', 'atom.xml'))).to be true
-    end
-  end
-
-  describe 'error handling' do
-    let!(:post) do
-      p = Post.create!(title: 'Test', slug: 'test', content: 'Content', status: 'ready')
-      p.publish!
-      p
+      post = Post.create!(title: 'Static Check', slug: 'static-check', content: '<p>Body</p>', status: 'ready')
+      post.publish!
+      post.update!(title: 'Static Check Updated')
+      setting.update!(site_title: 'Another Title')
     end
 
-    describe '#write_feeds' do
-      it 'returns true when both feed writes succeed' do
-        generator = FeedGenerator.new
-        result = generator.write_feeds
-        expect(result).to be true
-      end
-
-      it 'returns false when RSS write fails' do
-        generator = FeedGenerator.new
-        allow(File).to receive(:write).with(/feed\.xml/, anything).and_raise(Errno::EACCES, 'Permission denied')
-        allow(File).to receive(:write).with(/atom\.xml/, anything).and_return(true)
-
-        result = generator.write_feeds
-        expect(result).to be false
-      end
-
-      it 'returns false when Atom write fails' do
-        generator = FeedGenerator.new
-        allow(File).to receive(:write).with(/feed\.xml/, anything).and_return(true)
-        allow(File).to receive(:write).with(/atom\.xml/, anything).and_raise(Errno::EACCES, 'Permission denied')
-
-        result = generator.write_feeds
-        expect(result).to be false
-      end
-
-      it 'logs error when RSS write fails' do
-        generator = FeedGenerator.new
-        logger = instance_double(Logger)
-        allow(FeedGenerator).to receive(:logger).and_return(logger)
-        allow(logger).to receive(:info)
-        expect(logger).to receive(:error).with(/RSS.*Permission denied/)
-        expect(logger).to receive(:error).with(kind_of(String))  # backtrace
-        allow(File).to receive(:write).with(/feed\.xml/, anything).and_raise(Errno::EACCES, 'Permission denied')
-        allow(File).to receive(:write).with(/atom\.xml/, anything).and_return(true)
-
-        generator.write_feeds
-      end
-
-      it 'logs error when Atom write fails' do
-        generator = FeedGenerator.new
-        logger = instance_double(Logger)
-        allow(FeedGenerator).to receive(:logger).and_return(logger)
-        allow(logger).to receive(:info)
-        expect(logger).to receive(:error).with(/Atom.*Permission denied/)
-        expect(logger).to receive(:error).with(kind_of(String))  # backtrace
-        allow(File).to receive(:write).with(/feed\.xml/, anything).and_return(true)
-        allow(File).to receive(:write).with(/atom\.xml/, anything).and_raise(Errno::EACCES, 'Permission denied')
-
-        generator.write_feeds
-      end
-
-      it 'attempts both writes even if first fails' do
-        generator = FeedGenerator.new
-        allow(File).to receive(:write).with(/feed\.xml/, anything).and_raise(Errno::EACCES)
-        expect(File).to receive(:write).with(/atom\.xml/, anything)
-
-        generator.write_feeds
-      end
-    end
-
-    describe 'class method wrapper' do
-      it 'write_feeds returns boolean from instance method' do
-        allow_any_instance_of(FeedGenerator).to receive(:write_feeds).and_return(false)
-        result = FeedGenerator.write_feeds
-        expect(result).to be false
-      end
+    it 'are no longer generated by FeedGenerator' do
+      expect(FeedGenerator).not_to respond_to(:write_feeds)
+      expect(FeedGenerator.new).not_to respond_to(:write_feeds)
     end
   end
 end
