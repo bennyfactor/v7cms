@@ -60,7 +60,7 @@ RSpec.describe FeedGenerator do
       rss = FeedGenerator.generate_rss
       doc = Nokogiri::XML(rss)
       link = doc.at_xpath('//channel/link').text
-      expect(link).to match(/http/)
+      expect(link).to include('http')
     end
 
     it 'includes language tag' do
@@ -194,7 +194,7 @@ RSpec.describe FeedGenerator do
       atom = FeedGenerator.generate_atom
       doc = Nokogiri::XML(atom)
       link = doc.at_xpath('//xmlns:feed/xmlns:link[not(@rel="self")]', 'xmlns' => 'http://www.w3.org/2005/Atom')
-      expect(link['href']).to match(/http/)
+      expect(link['href']).to include('http')
     end
 
     it 'includes self link' do
