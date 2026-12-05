@@ -2,10 +2,6 @@ require_relative '../spec_helper'
 
 RSpec.describe 'Feed Routes', type: :request do
   before do
-    # Clean up any existing feeds
-    FileUtils.rm_f(File.join(Dir.pwd, 'public', 'feed.xml'))
-    FileUtils.rm_f(File.join(Dir.pwd, 'public', 'atom.xml'))
-
     # Create and publish test posts
     post1 = Post.create!(
       title: 'First Post',
@@ -22,15 +18,6 @@ RSpec.describe 'Feed Routes', type: :request do
       status: 'ready'
     )
     post2.publish!
-
-    # Generate feeds
-    FeedGenerator.write_feeds
-  end
-
-  after do
-    # Clean up test feeds
-    FileUtils.rm_f(File.join(Dir.pwd, 'public', 'feed.xml'))
-    FileUtils.rm_f(File.join(Dir.pwd, 'public', 'atom.xml'))
   end
 
   describe 'GET /feed/rss' do

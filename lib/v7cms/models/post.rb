@@ -22,9 +22,6 @@ module V7CMS
     after_commit :remove_static_file, if: :should_remove_static_file?
     after_destroy :remove_static_file
 
-    # Feed regeneration callback
-    after_commit :regenerate_feeds
-
     scope :published, -> { where.not(published_version_id: nil) }
     scope :recent, -> { order(created_at: :desc) }
 
@@ -82,10 +79,6 @@ module V7CMS
 
     def remove_static_file
       PostRenderer.delete_static_file(self)
-    end
-
-    def regenerate_feeds
-      FeedGenerator.write_feeds
     end
 
     def version_metadata

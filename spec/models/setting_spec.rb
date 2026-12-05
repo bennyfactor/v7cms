@@ -80,6 +80,10 @@ RSpec.describe Setting do
     end
 
     it 'provides thread-safe cache access' do
+      # Load the singleton on the main thread first: the test transaction is not
+      # visible to other threads' connections, so they must read from the cache
+      Setting.instance
+
       threads = []
       results = []
       mutex = Mutex.new

@@ -30,9 +30,9 @@ RedirectMatch 404 /(secret|credential|password|token|key)s?\.(txt|json|yml|yaml|
 RedirectMatch 404 \.(rb|ru|rake)$
 
 # Block configuration files - YAML, JSON, INI, CONF
-# BUT allow feed.xml and atom.xml (RSS/Atom feeds)
+# (Feeds are served by the app at /feed/rss and /feed/atom, so no exemption is needed)
 RedirectMatch 404 \.(yml|yaml|json|ini|conf|config)$
-# Block XML files in subdirectories or with specific names (but not feed.xml/atom.xml in root)
+# Block XML files in subdirectories or with specific names (feeds are served by the app at /feed/rss and /feed/atom)
 RedirectMatch 404 /.+/.+\.xml$
 RedirectMatch 404 ^/(config|database|settings|credentials|secret).*\.xml$
 
@@ -91,7 +91,7 @@ RedirectMatch 404 \.(sublime-project|sublime-workspace|code-workspace|iml|idea)$
 </FilesMatch>
 
 # Protect configuration files (double protection)
-# BUT allow feed.xml and atom.xml (RSS/Atom feeds)
+# (Feeds are served by the app at /feed/rss and /feed/atom, so no exemption is needed)
 <FilesMatch "\.(yml|yaml|json|ini|conf|config)$">
     <IfModule mod_authz_core.c>
         Require all denied

@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `image_processing` moves from 1.x to 2.x. `V7CMS::ImageTransformer` uses the same pipeline calls and needs no changes; ImageMagick is still reached through `mini_magick`
 - Development Ruby is 3.4.13 (3.4.0 through 3.4.12 are affected by the November 2026 Regexp and String case conversion advisories)
 
+### Removed
+- Leftover static feed generation. Saving a Post or Setting no longer writes `public/feed.xml` and `public/atom.xml`, and the `feeds:regenerate` rake task is gone. Feeds are served dynamically at `/feed/rss` and `/feed/atom`
+
 ---
 
 ## [0.3.13] - 2026-09-15

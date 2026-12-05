@@ -106,7 +106,6 @@ module V7CMS
     end
 
     # Callbacks
-    after_commit :regenerate_feeds
     after_save :clear_instance_cache
 
     # Singleton instance method with caching
@@ -183,10 +182,6 @@ module V7CMS
 
       available = self.class.available_post_layouts
       errors.add(:layout_post, "must be a valid layout option (available: #{available.join(', ')})") unless available.include?(layout_post)
-    end
-
-    def regenerate_feeds
-      FeedGenerator.write_feeds
     end
 
     def clear_instance_cache
