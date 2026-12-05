@@ -5,6 +5,18 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.14] - 2026-12-04
+
+### Security
+- Raised dependency floors so installs pick up fixed releases: `image_processing` `~> 2.0, >= 2.0.3` (code and command execution through operation and option names), `oauth2` `~> 2.1` (credentials leaking across cross-origin redirects; now a direct dependency because the resolver otherwise keeps 2.0.x), `omniauth` `~> 2.2` (host header injection), `nokogiri` `>= 1.19.5` and `sqlite3` `>= 2.10.2`
+- Development lockfile updated for the advisories reported by `bundle-audit`: rack 3.2.9, rack-protection and sinatra 4.2.2, puma 8.1.4, activesupport 8.1.4.1 and addressable 2.10.0
+
+### Changed
+- `image_processing` moves from 1.x to 2.x. `V7CMS::ImageTransformer` uses the same pipeline calls and needs no changes; ImageMagick is still reached through `mini_magick`
+- Development Ruby is 3.4.13 (3.4.0 through 3.4.12 are affected by the November 2026 Regexp and String case conversion advisories)
+
+---
+
 ## [0.3.13] - 2026-09-15
 
 ### Fixed

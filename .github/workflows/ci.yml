@@ -15,8 +15,8 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v5
 
-      - name: Install FastCGI development headers
-        run: sudo apt-get update && sudo apt-get install -y libfcgi-dev
+      - name: Install FastCGI headers and ImageMagick
+        run: sudo apt-get update && sudo apt-get install -y libfcgi-dev imagemagick
 
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1
