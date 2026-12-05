@@ -36,11 +36,12 @@ Gem::Specification.new do |spec|
   # Core framework dependencies
   spec.add_dependency 'sinatra', '~> 3.0'
   spec.add_dependency 'sinatra-activerecord', '~> 2.0'
-  spec.add_dependency 'sqlite3', '~> 2.1'
+  spec.add_dependency 'sqlite3', '~> 2.10', '>= 2.10.2'
   spec.add_dependency 'rake', '~> 13.0'
 
   # Authentication
-  spec.add_dependency 'omniauth', '~> 2.1'
+  spec.add_dependency 'oauth2', '~> 2.1'
+  spec.add_dependency 'omniauth', '~> 2.2'
   spec.add_dependency 'omniauth-google-oauth2', '~> 1.1'
   spec.add_dependency 'omniauth-github', '~> 2.0'
   spec.add_dependency 'rack-protection', '~> 3.0'
@@ -59,11 +60,11 @@ Gem::Specification.new do |spec|
 
   # XML generation for feeds
   spec.add_dependency 'builder', '~> 3.2'
-  spec.add_dependency 'nokogiri', '~> 1.15'
+  spec.add_dependency 'nokogiri', '~> 1.19', '>= 1.19.5'
 
   # Image/Asset handling
   spec.add_dependency 'fastimage', '~> 2.3'
-  spec.add_dependency 'image_processing', '~> 1.12'
+  spec.add_dependency 'image_processing', '~> 2.0', '>= 2.0.3'
   spec.add_dependency 'mini_magick', '~> 4.12'
 
   # Ruby 3.5 stdlib extractions

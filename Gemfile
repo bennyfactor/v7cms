@@ -6,7 +6,7 @@ ruby '>= 3.4'
 gem 'sinatra', '~> 4.0'
 gem 'rackup', '~> 2.1'
 gem 'sinatra-activerecord', '~> 2.0'
-gem 'sqlite3', '~> 2.1'
+gem 'sqlite3', '~> 2.10', '>= 2.10.2'
 gem 'rake', '~> 13.0'
 
 # Only needed for production FastCGI deployment (Linux only)
@@ -16,10 +16,11 @@ group :production do
 end
 
 # Authentication (OAuth)
-gem 'omniauth', '~> 2.1'
+gem 'omniauth', '~> 2.2'
 gem 'omniauth-google-oauth2', '~> 1.1'
 gem 'omniauth-github', '~> 2.0'
 gem 'rack-protection', '~> 4.0'
+gem 'oauth2', '~> 2.1'
 
 # Rate limiting
 gem 'rack-attack', '~> 6.7'
@@ -35,7 +36,7 @@ gem 'swagger-blocks', '~> 3.0'
 
 # XML generation for feeds
 gem 'builder', '~> 3.2'
-gem 'nokogiri', '~> 1.15'
+gem 'nokogiri', '~> 1.19', '>= 1.19.5'
 
 # Ruby 3.5 stdlib extractions
 gem 'csv', '~> 3.0'
@@ -49,7 +50,7 @@ gem 'mail', '~> 2.8'
 
 # Image/Asset handling
 gem 'fastimage', '~> 2.3'           # Fast image dimension detection (pure Ruby)
-gem 'image_processing', '~> 1.12'   # Unified image processing API
+gem 'image_processing', '~> 2.0', '>= 2.0.3' # Unified image processing API
 gem 'mini_magick', '~> 4.12'        # ImageMagick wrapper (optional runtime dependency)
 
 group :development, :test do
