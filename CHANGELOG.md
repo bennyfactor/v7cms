@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - Generated `.htaccess` now drops the client-supplied `X-Forwarded-Host` request header (`RequestHeader unset X-Forwarded-Host`). This is a mitigation for CVE-2024-21510 (GHSA-hxx2-7vcw-mqr3) while the gem still runs on Sinatra 3: Sinatra before 4.1.0 trusts that header when it builds redirect URLs, so a forged value sent a redirect such as `/api/docs` to an arbitrary host. Sites behind a reverse proxy that sets the header itself need to remove the line
+- **Upgrade step:** existing Apache installs must regenerate `.htaccess` after updating the gem (`bundle exec rake v7cms:htaccess`). Updating the gem and restarting FastCGI alone leaves the deployed file unchanged and the site still exposed
 
 ---
 

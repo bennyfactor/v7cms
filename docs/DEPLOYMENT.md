@@ -729,6 +729,8 @@ cd ~/yourdomain.com
 git pull origin main
 bundle install --deployment
 RACK_ENV=production bundle exec rake db:migrate
+# Regenerate .htaccess so template changes in the new gem version take effect
+RACK_ENV=production bundle exec rake v7cms:htaccess
 # Touch index.fcgi to restart FastCGI
 touch index.fcgi
 ```
