@@ -5,6 +5,13 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.15] - 2026-12-10
+
+### Security
+- Generated `.htaccess` now drops the client-supplied `X-Forwarded-Host` request header (`RequestHeader unset X-Forwarded-Host`). This is a mitigation for CVE-2024-21510 (GHSA-hxx2-7vcw-mqr3) while the gem still runs on Sinatra 3: Sinatra before 4.1.0 trusts that header when it builds redirect URLs, so a forged value sent a redirect such as `/api/docs` to an arbitrary host. Sites behind a reverse proxy that sets the header itself need to remove the line
+
+---
+
 ## [0.3.14] - 2026-12-04
 
 ### Security

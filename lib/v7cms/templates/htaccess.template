@@ -185,6 +185,13 @@ Header unset X-Frame-Options
 Header always set X-Frame-Options "SAMEORIGIN"
 Header always set Referrer-Policy "strict-origin-when-cross-origin"
 
+# Mitigation for CVE-2024-21510 (GHSA-hxx2-7vcw-mqr3): Sinatra before 4.1.0
+# builds redirect URLs from the X-Forwarded-Host request header, so a client
+# could point a redirect at any host. Nothing sits in front of Apache here, so
+# the header is never legitimate; drop it before the app sees it. Remove this
+# if the site is ever put behind a reverse proxy that sets the header itself.
+RequestHeader unset X-Forwarded-Host
+
 # ============================================================================
 # GZIP COMPRESSION
 # ============================================================================

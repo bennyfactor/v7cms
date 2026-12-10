@@ -139,6 +139,10 @@ RSpec.describe HtaccessGenerator do
       expect(template).to include('Header always set Referrer-Policy "strict-origin-when-cross-origin"')
     end
 
+    it 'drops the client-supplied X-Forwarded-Host header (CVE-2024-21510 mitigation)' do
+      expect(template).to match(/^RequestHeader unset X-Forwarded-Host$/)
+    end
+
     it 'unsets app-provided security headers in both tables before setting them, to avoid duplicates' do
       %w[X-Content-Type-Options X-Frame-Options].each do |name|
         expect(template).to include("Header always unset #{name}")
