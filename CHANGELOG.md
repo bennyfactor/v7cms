@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 **Upgrade steps:** this is a minor-version bump, so a Gemfile pinned to `~> 0.3.0` will not pick it up. Change the constraint to `~> 0.4.0`, run `bundle update v7cms`, then run `bundle exec rake v7cms:build`.
 
 `v7cms:build` exits non-zero if any path fails to build. `v7cms:regenerate` runs the same build and prints the same output, but only warns about failures and exits 0, so existing deploy chains (`db:migrate && v7cms:regenerate && restart`) keep going. Both tasks now load `.env` before building.
+
 ---
 
 ## [0.3.15] - 2026-12-10
