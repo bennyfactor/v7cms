@@ -51,6 +51,20 @@ RSpec.describe 'v7cms:build and v7cms:regenerate' do # rubocop:disable RSpec/Des
     expect { Rake::Task['v7cms:regenerate'].invoke }.not_to output(a_string_including('WARNING')).to_stdout
   end
 
+  it 'v7cms:regenerate warns and exits normally when the build itself raises' do
+    allow(V7CMS::StaticSite).to receive(:build_all).and_raise(ActiveRecord::ConnectionNotEstablished, 'no database')
+
+    expect { Rake::Task['v7cms:regenerate'].invoke }
+      .to output(a_string_including('WARNING').and(a_string_including('ActiveRecord::ConnectionNotEstablished: no database'))
+        .and(a_string_including('rake v7cms:build'))).to_stdout
+  end
+
+  it 'v7cms:build lets an error raised by the build propagate' do
+    allow(V7CMS::StaticSite).to receive(:build_all).and_raise(ActiveRecord::ConnectionNotEstablished, 'no database')
+
+    expect { Rake::Task['v7cms:build'].invoke }.to raise_error(ActiveRecord::ConnectionNotEstablished).and output.to_stdout
+  end
+
   context 'with a .env file in the working directory' do
     around do |example|
       Dir.mktmpdir do |dir|

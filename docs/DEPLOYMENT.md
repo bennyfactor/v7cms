@@ -608,7 +608,7 @@ The builder renders each public path through the application, so a built file is
 
 Run `rake v7cms:build` on every deploy, and after bulk imports or any change made outside the admin (direct database edits, restored backups). It also removes every `index.html` under `public/posts` and `public/pages` that does not belong to a published post or standard page, including files placed there by hand.
 
-`v7cms:build` prints the counts and each `FAILED:` path, and exits 1 if any path failed. `v7cms:regenerate` runs the same build but exits 0 after printing a warning, so it is the one to put in a deploy chain between `db:migrate` and the restart (`rake db:migrate && rake v7cms:regenerate && <restart>`); a path that failed to build keeps its previous file, or is served dynamically if it never had one, until the cause is fixed. Both tasks load `.env` themselves, so the reCAPTCHA site key is in the built pages whatever `RACK_ENV` is. Failed paths are also logged as `Static build failed for <path>`.
+`v7cms:build` prints the counts and each `FAILED:` path, and exits 1 if any path failed; an error raised by the build propagates. `v7cms:regenerate` runs the same build but never fails the deploy: it prints a warning for failed paths or for a raised error and exits 0, so it is the one to put in a deploy chain between `db:migrate` and the restart (`rake db:migrate && rake v7cms:regenerate && <restart>`); a path that failed to build keeps its previous file, or is served dynamically if it never had one, until the cause is fixed. Both tasks load `.env` themselves, so the reCAPTCHA site key is in the built pages whatever `RACK_ENV` is. Failed paths are also logged as `Static build failed for <path>`.
 
 ```bash
 bundle exec rake v7cms:build
