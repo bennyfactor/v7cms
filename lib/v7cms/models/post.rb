@@ -17,6 +17,8 @@ module V7CMS
 
     before_validation :generate_slug, on: :create
     before_save :flip_to_draft_on_content_change, if: :should_flip_to_draft?
+    after_save :remember_previous_slug, if: :saved_change_to_slug?
+    after_rollback :forget_previous_slugs
 
     scope :published, -> { where.not(published_version_id: nil) }
     scope :recent, -> { order(created_at: :desc) }
@@ -43,12 +45,33 @@ module V7CMS
       update!(status: 'draft', published_version_id: nil)
     end
 
+    # Every slug this post had before a save in the current transaction.
+    # previous_changes only describes the last save, so a post renamed twice
+    # before one commit would otherwise leave its first URL behind.
+    def static_stale_slugs
+      (@static_stale_slugs || []).uniq
+    end
+
+    # Called by StaticSiteTracked once the commit has been reported.
+    def after_static_change_reported
+      forget_previous_slugs
+    end
+
     # Backward compatibility
     def published?
       published_version_id.present?
     end
 
     private
+
+    def remember_previous_slug
+      previous = slug_before_last_save
+      (@static_stale_slugs ||= []) << previous if previous
+    end
+
+    def forget_previous_slugs
+      @static_stale_slugs = nil
+    end
 
     def generate_slug
       return if slug.present? || title.blank?

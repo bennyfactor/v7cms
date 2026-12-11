@@ -62,6 +62,34 @@ RSpec.describe 'Static files follow the data', type: :request do
     expect(File.exist?(file('posts/third/index.html'))).to be(true)
   end
 
+  it 'removes every old directory when a post slug changes twice in one transaction' do
+    post_record = publish_post
+
+    ActiveRecord::Base.transaction do
+      post_record.update!(slug: 'second')
+      post_record.update!(slug: 'third')
+      post_record.publish!
+    end
+
+    expect(File.exist?(file('posts/hello/index.html'))).to be(false)
+    expect(File.exist?(file('posts/second/index.html'))).to be(false)
+    expect(File.exist?(file('posts/third/index.html'))).to be(true)
+  end
+
+  it 'leaves the files alone and forgets the slugs when the transaction rolls back' do
+    post_record = publish_post
+
+    ActiveRecord::Base.transaction do
+      post_record.update!(slug: 'second')
+      post_record.update!(slug: 'third')
+      raise ActiveRecord::Rollback
+    end
+
+    expect(File.exist?(file('posts/hello/index.html'))).to be(true)
+    expect(File.exist?(file('posts/third/index.html'))).to be(false)
+    expect(post_record.static_stale_slugs).to be_empty
+  end
+
   it 'removes the file when a post is destroyed' do
     post_record = publish_post
     post_record.destroy!

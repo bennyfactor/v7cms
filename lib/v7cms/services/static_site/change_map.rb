@@ -23,7 +23,7 @@ module V7CMS
       def post_paths(post)
         return :all if V7CMS::MenuItem.exists?(linkable_type: 'V7CMS::Post', linkable_id: post.id)
 
-        slugs = [post.slug]
+        slugs = [post.slug, *post.static_stale_slugs]
         slugs << post.previous_changes['slug'].first if post.previous_changes.key?('slug')
         slugs.compact.uniq.map { |slug| "/posts/#{slug}" }
       end
