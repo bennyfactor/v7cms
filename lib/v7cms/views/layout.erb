@@ -121,7 +121,7 @@
             <%= render_menu('footer') %>
             <p>
                 <% if @settings.show_copyright_year %>
-                &copy; <%= Time.now.year %>
+                &copy; <span data-current-year><%= Time.now.year %></span>
                 <% end %>
                 <%= @settings.footer_text %>
             </p>
@@ -165,5 +165,6 @@
     </script>
 
     <%= erb :'partials/_body_scripts_custom', layout: false %>
+    <script>document.querySelectorAll('[data-current-year]').forEach(function (el) { el.textContent = new Date().getFullYear(); });</script>
 </body>
 </html>

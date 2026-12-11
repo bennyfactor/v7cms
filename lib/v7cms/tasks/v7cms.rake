@@ -285,28 +285,19 @@ namespace :v7cms do
     end
   end
 
-  desc 'Regenerate all static HTML files (posts, pages)'
-  task :regenerate do
+  desc 'Build every static file and remove files that no longer belong to the site'
+  task :build do
     require 'v7cms'
 
-    puts 'Regenerating static files...'
-
-    if defined?(V7CMS::PostRenderer) && defined?(V7CMS::Post)
-      V7CMS::Post.published.find_each do |post|
-        V7CMS::PostRenderer.write_static_file(post)
-        puts "  Rendered post: #{post.slug}"
-      end
-    end
-
-    if defined?(V7CMS::PageRenderer) && defined?(V7CMS::Page)
-      V7CMS::Page.published.find_each do |page|
-        V7CMS::PageRenderer.write_static_file(page)
-        puts "  Rendered page: #{page.slug}"
-      end
-    end
-
-    puts 'Done!'
+    puts 'Building static site...'
+    result = V7CMS::StaticSite.build_all
+    puts "  #{result[:built].size} built, #{result[:removed].size} removed, #{result[:failed].size} failed"
+    result[:failed].each { |path| puts "  FAILED: #{path}" }
+    abort 'Static build finished with failures' if result[:failed].any?
   end
+
+  desc 'Alias for v7cms:build'
+  task regenerate: :build
 
   desc 'Copy migrations from gem to project (use FORCE=true to overwrite changed migrations)'
   task :install_migrations do

@@ -58,4 +58,16 @@ RSpec.describe 'Public content routes' do
       expect(last_response.body).not_to include('[form:contact]')
     end
   end
+
+  describe 'copyright year' do
+    it 'is filled in by the browser so built pages do not freeze it' do
+      V7CMS::Setting.instance.update!(show_copyright_year: true)
+      V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: 'x').publish!
+
+      get '/posts/hello'
+
+      expect(last_response.body).to include(%(<span data-current-year>#{Time.now.year}</span>))
+      expect(last_response.body).to include('[data-current-year]')
+    end
+  end
 end

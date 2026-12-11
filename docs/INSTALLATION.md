@@ -162,7 +162,8 @@ If your Google account has been migrated to reCAPTCHA Enterprise:
 | `v7cms:setup` | Set up a new v7cms project (creates config files, copies templates) |
 | `v7cms:install_migrations` | Install/update migrations from gem (`FORCE=true` to overwrite) |
 | `v7cms:assets` | Copy static assets from gem to project |
-| `v7cms:regenerate` | Regenerate all static HTML files (posts and pages) |
+| `v7cms:build` | Build all static HTML files (posts and pages) and remove stale ones; run on every deploy |
+| `v7cms:regenerate` | Alias for `v7cms:build` |
 | `v7cms:htaccess` | Generate .htaccess for Apache/FastCGI |
 | `v7cms:tailwind` | Build CSS using `tailwindcss-ruby` |
 | `v7cms:version` | Show v7cms version |
