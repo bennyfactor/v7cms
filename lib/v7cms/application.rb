@@ -300,8 +300,8 @@ module V7CMS
         if logged_in?
           @preview_mode = true
           @title = @post.title
-          @post_content = @post.content
-          @description = @post.content.to_s.gsub(/<[^>]*>/, '')[0..150]
+          @post_content = process_form_shortcodes(@post.content)
+          @description = @post.content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
         else
           status 404
           @title = '404 - Page Not Found'
@@ -310,8 +310,8 @@ module V7CMS
       else
         # Serve published version content
         @title = published_version.title
-        @post_content = published_version.content
-        @description = published_version.content.to_s.gsub(/<[^>]*>/, '')[0..150]
+        @post_content = process_form_shortcodes(published_version.content)
+        @description = published_version.content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
       end
 
       @settings = V7CMS::Setting.instance
@@ -343,8 +343,7 @@ module V7CMS
         return erb :'404'
       end
 
-      @title = @page.title
-      @description = @page.content.to_s.gsub(/<[^>]*>/, '')[0..150]
+      prepare_page_view(@page)
 
       # Check if page uses a layout template (blog_grid, blog_list, etc.)
       if @page.uses_layout_template?
@@ -2341,8 +2340,7 @@ module V7CMS
       @page = resolve_page(slug_path)
       pass unless @page
 
-      @title = @page.title
-      @description = @page.content.to_s.gsub(/<[^>]*>/, '')[0..150]
+      prepare_page_view(@page)
 
       if @page.uses_layout_template?
         @items = @page.items_for_display
@@ -2783,6 +2781,18 @@ module V7CMS
       candidates = [base, "#{base}/", request_path].uniq
       rows = V7CMS::Redirect.where(short_path: candidates).to_a
       candidates.lazy.map { |c| rows.find { |r| r.short_path == c } }.find(&:itself)
+    end
+
+    # Sets the view variables for a public page from its published version.
+    # Drafts are never shown to visitors: resolve_page only returns published
+    # pages, and the content comes from the published snapshot.
+    def prepare_page_view(page)
+      version = page.published_version
+      raw_content = version ? version.content : page.content
+      @page_title = version ? version.title : page.title
+      @page_content = process_form_shortcodes(raw_content)
+      @title = @page_title
+      @description = raw_content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
     end
 
     def resolve_page(slug_path)
