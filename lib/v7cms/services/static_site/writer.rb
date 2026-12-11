@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'fileutils'
+require 'securerandom'
 
 module V7CMS
   module StaticSite
@@ -17,12 +18,17 @@ module V7CMS
         FileUtils.mkdir_p(File.dirname(target))
         resolve!(relative_path) # re-check now that the directories exist
 
-        temp = "#{target}.tmp-#{Process.pid}"
-        File.write(temp, body)
+        temp = "#{target}.tmp-#{SecureRandom.hex(8)}"
+        # EXCL: never follow a symlink or reuse a file already at this path.
+        created = false
+        File.open(temp, File::WRONLY | File::CREAT | File::EXCL) do |file|
+          created = true
+          file.write(body)
+        end
         File.rename(temp, target)
         true
       ensure
-        FileUtils.rm_f(temp) if temp && File.exist?(temp)
+        FileUtils.rm_f(temp) if created && File.exist?(temp)
       end
 
       def delete(relative_path) # rubocop:disable Naming/PredicateMethod
@@ -33,6 +39,8 @@ module V7CMS
       end
 
       def resolve!(relative_path)
+        raise UnsafePath, 'path contains a NUL byte' if relative_path.to_s.include?("\0")
+
         root = File.expand_path(StaticSite.root)
         target = File.expand_path(relative_path, root)
         raise UnsafePath, "#{relative_path} is outside #{root}" unless target.start_with?(root + File::SEPARATOR)

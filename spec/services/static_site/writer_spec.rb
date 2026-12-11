@@ -26,6 +26,58 @@ RSpec.describe V7CMS::StaticSite::Writer do
       expect(File.exist?(File.expand_path('../evil/index.html', root))).to be(false)
     end
 
+    it 'uses a different temporary file name for every write' do
+      sources = []
+      allow(File).to receive(:rename).and_wrap_original do |original, source, dest|
+        sources << source
+        original.call(source, dest)
+      end
+
+      2.times { described_class.write('posts/hello/index.html', 'x') }
+
+      expect(sources.uniq.size).to eq(2)
+    end
+
+    it 'never publishes a partial file when two threads write the same page' do
+      bodies = [('a' * 2_000_000), ('b' * 2_000_000)]
+      dir = File.join(root, 'posts/race')
+      path = File.join(dir, 'index.html')
+
+      threads = bodies.map do |body|
+        Thread.new { 30.times { described_class.write('posts/race/index.html', body) } }
+      end
+      threads.each(&:join)
+
+      expect(bodies).to include(File.read(path))
+      expect(Dir.children(dir)).to eq(['index.html'])
+    end
+
+    it 'does not follow a symlink planted at the temporary path' do
+      victim = File.join(Dir.mktmpdir('v7cms_victim'), 'victim')
+      File.write(victim, 'original')
+      FileUtils.mkdir_p(File.join(root, 'posts/hello'))
+      planted = File.join(root, 'posts/hello/index.html.tmp-fixed')
+      File.symlink(victim, planted)
+      allow(SecureRandom).to receive(:hex).and_return('fixed')
+
+      expect { described_class.write('posts/hello/index.html', 'new') }
+        .to raise_error(Errno::EEXIST)
+      expect(File.read(victim)).to eq('original')
+      expect(File.symlink?(planted)).to be(true)
+    ensure
+      FileUtils.rm_rf(File.dirname(victim))
+    end
+
+    it 'refuses a path containing a NUL byte' do
+      expect { described_class.write("posts/a\0b/index.html", 'x') }
+        .to raise_error(described_class::UnsafePath)
+    end
+
+    it 'refuses an absolute path' do
+      expect { described_class.write('/etc/hosts', 'x') }
+        .to raise_error(described_class::UnsafePath)
+    end
+
     it 'refuses to write through a symlinked directory' do
       outside = Dir.mktmpdir('v7cms_outside')
       FileUtils.mkdir_p(File.join(root, 'posts'))
@@ -48,6 +100,31 @@ RSpec.describe V7CMS::StaticSite::Writer do
 
       expect(Dir.exist?(File.join(root, 'pages/a/b'))).to be(false)
       expect(File.exist?(File.join(root, 'pages/a/index.html'))).to be(true)
+    end
+
+    it 'refuses a path that escapes the root and leaves the outside file alone' do
+      outside = File.expand_path('../outside-keep.txt', root)
+      File.write(outside, 'keep')
+
+      expect { described_class.delete('../outside-keep.txt') }
+        .to raise_error(described_class::UnsafePath)
+      expect(File.exist?(outside)).to be(true)
+    ensure
+      FileUtils.rm_f(outside)
+    end
+
+    it 'refuses a path containing a NUL byte' do
+      expect { described_class.delete("posts/a\0b/index.html") }
+        .to raise_error(described_class::UnsafePath)
+    end
+
+    it 'keeps the top-level directory' do
+      described_class.write('posts/x/index.html', 'x')
+
+      described_class.delete('posts/x/index.html')
+
+      expect(Dir.exist?(File.join(root, 'posts/x'))).to be(false)
+      expect(Dir.exist?(File.join(root, 'posts'))).to be(true)
     end
 
     it 'is a no-op for a missing file' do
