@@ -6,6 +6,10 @@ module V7CMS
   # Builds the public site as files under public/ by rendering paths through
   # the application. See docs/ARCHITECTURE.md.
   module StaticSite
+    # Answers that mean the path no longer has a page of its own: not found,
+    # gone, or moved by a Redirect record.
+    GONE_STATUSES = [301, 302, 307, 308, 404, 410].freeze
+
     class << self
       attr_writer :root, :logger
 
@@ -18,9 +22,12 @@ module V7CMS
       end
 
       # Builds each path: writes the file when the app answers 200, removes it
-      # when the app answers 404, and records anything else as a failure,
-      # leaving the existing file alone. Never raises.
+      # when the app answers 404, 410 or with a redirect (the post is gone or
+      # moved), and records anything else as a failure, leaving the existing
+      # file alone. Never raises. The cached Setting is dropped first, because
+      # another process may have changed it or this one may hold unsaved values.
       def build(paths)
+        V7CMS::Setting.clear_cache!
         result = { built: [], removed: [], failed: [] }
         paths.uniq.each { |path| build_one(path, result) }
         result
@@ -30,8 +37,12 @@ module V7CMS
       # path. Only files that existed when the build started are considered for
       # removal. Remaining limitation: a page published during a full build
       # keeps its file (it is never pruned), and a page unpublished during a
-      # full build is cleaned up by its own change event. Never raises.
+      # full build is cleaned up by its own change event. Failures of a single
+      # path or file are recorded in the result; errors reading the manifest or
+      # the directory propagate (the queue's flush rescues them, the rake task
+      # shows them).
       def build_all
+        V7CMS::Setting.clear_cache!
         existing = owned_files
         paths = Manifest.paths
         result = build(paths)
@@ -123,7 +134,7 @@ module V7CMS
         if response.ok?
           Writer.write(relative, response.body)
           result[:built] << path
-        elsif response.status == 404
+        elsif GONE_STATUSES.include?(response.status)
           Writer.delete(relative)
           result[:removed] << path
         else

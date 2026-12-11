@@ -120,6 +120,73 @@ RSpec.describe 'Static files follow the data', type: :request do
     expect(File.read(file('posts/hello/index.html'))).not_to include('Secret draft')
   end
 
+  it 'never shows a draft when the post was published without content' do
+    post_record = V7CMS::Post.create!(title: 'Empty', slug: 'empty', content: nil)
+    post_record.publish!
+    post_record.update!(content: '<p>Secret draft</p>')
+
+    get '/posts/empty'
+
+    expect(File.read(file('posts/empty/index.html'))).not_to include('Secret draft')
+    expect(last_response.body).not_to include('Secret draft')
+  end
+
+  it 'shows the published title of related pages when a title is edited in draft' do
+    parent = publish_page(title: 'Parent', slug: 'parent')
+    child = publish_page(title: 'Child', slug: 'child', parent: parent)
+
+    child.update!(title: 'Draft child title')
+    parent.update!(title: 'Draft parent title')
+    V7CMS::StaticSite.build(['/pages/parent', '/pages/parent/child'])
+
+    expect(File.read(file('pages/parent/index.html'))).to include('Child').and(satisfy { |h| !h.include?('Draft child title') })
+    expect(File.read(file('pages/parent/child/index.html')))
+      .to include('Back to Parent').and(satisfy { |h| !h.include?('Draft parent title') })
+  end
+
+  it 'shows the published title of ancestors in the breadcrumbs' do
+    grandparent = publish_page(title: 'Grand', slug: 'grand')
+    parent = publish_page(title: 'Middle', slug: 'middle', parent: grandparent)
+    publish_page(title: 'Leaf', slug: 'leaf', parent: parent)
+    grandparent.update!(title: 'Draft grand title')
+
+    V7CMS::StaticSite.build(['/pages/grand/middle/leaf'])
+
+    expect(File.read(file('pages/grand/middle/leaf/index.html'))).not_to include('Draft grand title')
+  end
+
+  context 'with a draft edit made after publishing' do
+    let(:published_at) { Time.utc(2020, 1, 2, 12) }
+    let(:edited_at) { Time.utc(2030, 5, 6, 12) }
+
+    def age_published_version(record)
+      record.published_version.update_columns(created_at: published_at)
+      record.update_columns(updated_at: edited_at)
+    end
+
+    it 'keeps the post date it was published with' do
+      post_record = publish_post
+      age_published_version(post_record)
+
+      V7CMS::StaticSite.build(['/posts/hello'])
+
+      html = File.read(file('posts/hello/index.html'))
+      expect(html).to include('Updated January 02, 2020')
+      expect(html).not_to include('May 06, 2030')
+    end
+
+    it 'keeps the page date it was published with' do
+      page = publish_page(title: 'About', slug: 'about')
+      age_published_version(page)
+
+      V7CMS::StaticSite.build(['/pages/about'])
+
+      html = File.read(file('pages/about/index.html'))
+      expect(html).to include('Updated January 02, 2020')
+      expect(html).not_to include('May 06, 2030')
+    end
+  end
+
   it 'removes the file of a published page converted to a layout page and keeps its child' do
     parent = publish_page(title: 'Parent', slug: 'parent')
     publish_page(title: 'Child', slug: 'child', parent: parent)

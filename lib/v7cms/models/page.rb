@@ -48,6 +48,12 @@ module V7CMS
       LAYOUT_PAGE_TYPES.include?(page_type)
     end
 
+    # The title visitors see: the published version's, so a title edited in
+    # draft does not reach public pages that mention this one.
+    def public_title
+      published_version&.title || title
+    end
+
     # Get items to display based on content_source
     def items_for_display
       case content_source

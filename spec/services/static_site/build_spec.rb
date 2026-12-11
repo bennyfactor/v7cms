@@ -30,6 +30,53 @@ RSpec.describe V7CMS::StaticSite do
       expect(built?('posts/gone/index.html')).to be(false)
     end
 
+    it 'does not bake unsaved values on the cached Setting into a file' do
+      V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: 'x').publish!
+      V7CMS::Setting.instance.site_title = 'UNSAVED'
+
+      described_class.build(['/posts/hello'])
+
+      expect(File.read(File.join(root, 'posts/hello/index.html'))).not_to include('UNSAVED')
+    end
+
+    it 'does not bake unsaved values on the cached Setting into a full build' do
+      V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: 'x').publish!
+      V7CMS::Setting.instance.site_title = 'UNSAVED'
+
+      described_class.build_all
+
+      expect(File.read(File.join(root, 'posts/hello/index.html'))).not_to include('UNSAVED')
+    end
+
+    context 'when the app answers with a redirect or a gone status' do
+      before do
+        V7CMS::Setting.instance.update!(reserved_redirect_paths: '/admin')
+        V7CMS::Redirect.create!(short_path: '/posts/old', target_path: '/posts/new')
+      end
+
+      it 'removes the old file for a redirected post path instead of failing' do
+        V7CMS::StaticSite::Writer.write('posts/old/index.html', 'stale')
+
+        result = described_class.build(['/posts/old'])
+
+        expect(result).to eq(built: [], removed: ['/posts/old'], failed: [])
+        expect(built?('posts/old/index.html')).to be(false)
+      end
+
+      [301, 302, 307, 308, 410].each do |status|
+        it "treats a #{status} like a missing post" do
+          V7CMS::StaticSite::Writer.write('posts/hello/index.html', 'stale')
+          allow(V7CMS::StaticSite::Renderer).to receive(:render)
+            .and_return(V7CMS::StaticSite::Renderer::Result.new(status, '', 'text/html'))
+
+          result = described_class.build(['/posts/hello'])
+
+          expect(result[:removed]).to eq(['/posts/hello'])
+          expect(built?('posts/hello/index.html')).to be(false)
+        end
+      end
+    end
+
     it 'ignores paths the manifest does not map' do
       expect(described_class.build(['/feed/rss'])).to eq(built: [], removed: [], failed: [])
     end

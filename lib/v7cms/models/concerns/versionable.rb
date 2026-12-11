@@ -60,6 +60,12 @@ module V7CMS
       version.restore_to_parent!
     end
 
+    # The timestamp visitors see as "Updated": when the published version was
+    # made, so draft edits do not move it. Falls back to the record's own.
+    def public_updated_at
+      published_version&.created_at || updated_at
+    end
+
     private
 
     def create_auto_version_on_save

@@ -305,7 +305,7 @@ module V7CMS
         if logged_in?
           @preview_mode = true
           @title = @post.title
-          @post_content = process_form_shortcodes(@post.content)
+          @post_content = process_form_shortcodes(@post.content.to_s)
           @description = @post.content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
         else
           status 404
@@ -315,7 +315,7 @@ module V7CMS
       else
         # Serve published version content
         @title = published_version.title
-        @post_content = process_form_shortcodes(published_version.content)
+        @post_content = process_form_shortcodes(published_version.content.to_s)
         @description = published_version.content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
       end
 
@@ -2786,9 +2786,10 @@ module V7CMS
       candidates.lazy.map { |c| rows.find { |r| r.short_path == c } }.find(&:itself)
     end
 
-    # Sets the view variables for a public page from its published version.
-    # Drafts are never shown to visitors: resolve_page only returns published
-    # pages, and the content comes from the published snapshot.
+    # Sets the view variables for a public page from its published version:
+    # title, content and description come from the published snapshot, so
+    # draft edits to them are not shown to visitors. Not versioned, and so
+    # read from the live record: the hero image.
     def prepare_page_view(page)
       version = page.published_version
       raw_content = version ? version.content : page.content
