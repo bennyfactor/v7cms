@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'fileutils'
 require 'logger'
 
 module V7CMS
@@ -24,42 +25,52 @@ module V7CMS
       # Builds each path: writes the file when the app answers 200, removes it
       # when the app answers 404, 410 or with a redirect (the post is gone or
       # moved), and records anything else as a failure, leaving the existing
-      # file alone. Never raises. The cached Setting is dropped first, because
-      # another process may have changed it or this one may hold unsaved values.
+      # file alone. Never raises. The whole build runs under the build lock
+      # (see with_build_lock), so it cannot write a page it rendered before
+      # another build removed that page. The cached Setting is dropped first,
+      # because another process may have changed it or this one may hold
+      # unsaved values.
       def build(paths)
-        V7CMS::Setting.clear_cache!
-        result = { built: [], removed: [], failed: [] }
-        paths.uniq.each { |path| build_one(path, result) }
-        result
+        with_build_lock do
+          V7CMS::Setting.clear_cache!
+          result = { built: [], removed: [], failed: [] }
+          paths.uniq.each { |path| build_one(path, result) }
+          result
+        end
       end
 
       # Builds every manifest path, then removes owned files that belong to no
-      # path. Only files that existed when the build started are candidates.
-      # A candidate is deleted only when both hold: a manifest read fresh just
-      # before pruning does not list it (so a post published during the build
-      # survives), and its file identity (inode, mtime and size) is still the
-      # one recorded at the start (so a file replaced by anyone during the
-      # build survives). Every write goes to a temporary file that is renamed
-      # into place, so a rewritten file always has a new inode; no clock is
-      # compared. Not guaranteed: a publish or rewrite that lands between the
-      # identity check and the delete of its file can still lose the file, and
-      # a publish that lands between the fresh manifest read and the delete
-      # likewise. A page unpublished during a full build is cleaned up by its
-      # own change event. Failures of a single path or file are recorded in
+      # path. The whole build runs under the build lock, so other builds
+      # (this gem version) cannot interleave with it. Only files that existed
+      # when the build started are candidates. A candidate is deleted only
+      # when both hold: a manifest read fresh just before pruning does not
+      # list it, and its file identity (inode, mtime and size) is still the
+      # one recorded at the start. The lock does not cover writers that do not
+      # take it: a process still running an older gem version during a rolling
+      # deploy, or a file placed by hand. The fresh manifest read keeps a post
+      # that such a process published during the build, and the identity
+      # check keeps a file it (or anyone) replaced. Every write goes to a
+      # temporary file that is renamed into place, so a rewritten file always
+      # has a new inode; no clock is compared. Not guaranteed against those
+      # unlocked writers: a publish or rewrite that lands between the check
+      # and the delete can still lose the file. A page unpublished during a
+      # full build is cleaned up by its own change event. Failures of a single path or file are recorded in
       # the result; errors reading the manifest or the directory propagate
       # (the queue's flush rescues them, the rake task shows them).
       def build_all
-        V7CMS::Setting.clear_cache!
-        snapshot = owned_files.to_h { |relative| [relative, identity(relative)] }
-        result = build(Manifest.paths)
-        expected = Manifest.paths.filter_map { |path| Manifest.file_for(path) }.to_set
-        snapshot.each do |relative, before|
-          next if expected.include?(relative)
+        with_build_lock do
+          V7CMS::Setting.clear_cache!
+          snapshot = owned_files.to_h { |relative| [relative, identity(relative)] }
+          result = build(Manifest.paths)
+          expected = Manifest.paths.filter_map { |path| Manifest.file_for(path) }.to_set
+          snapshot.each do |relative, before|
+            next if expected.include?(relative)
 
-          now = identity(relative)
-          prune(relative, result) if now && now == before
+            now = identity(relative)
+            prune(relative, result) if now && now == before
+          end
+          result
         end
-        result
       end
 
       # Called from model commit hooks. See ChangeMap for what gets rebuilt.
@@ -120,6 +131,56 @@ module V7CMS
 
       private
 
+      # Serialises builds across processes and threads with an exclusive flock
+      # on <root>/.static-build.lock, held for the whole render-and-write.
+      # Because each build renders inside its critical section, it can never
+      # write a response that predates another build's removal. The lock file
+      # is a dotfile (the generated .htaccess blocks those) and is outside
+      # Manifest::OWNED_GLOBS, so the prune ignores it.
+      #
+      # Re-entrant on one thread: a build can start another (a render that
+      # commits a tracked record during a rake build_all), and a second flock
+      # on a new descriptor would deadlock, so only depth 0 takes the OS lock.
+      #
+      # Never raises: if the lock cannot be opened or taken (read-only
+      # directory, filesystem without flock), it logs an error and builds
+      # without the lock rather than skipping the build or failing the
+      # model callback or admin request that triggered it.
+      def with_build_lock(&)
+        return nested_build(&) if state[:lock_depth].positive?
+
+        file = open_build_lock
+        return nested_build(&) unless file
+
+        begin
+          nested_build(&)
+        ensure
+          file.close # closing the descriptor releases the lock
+        end
+      end
+
+      def nested_build
+        state[:lock_depth] += 1
+        yield
+      ensure
+        state[:lock_depth] -= 1
+      end
+
+      def open_build_lock
+        FileUtils.mkdir_p(root)
+        file = File.open(File.join(root, '.static-build.lock'), File::RDWR | File::CREAT)
+        begin
+          file.flock(File::LOCK_EX)
+        rescue StandardError
+          file.close
+          raise
+        end
+        file
+      rescue StandardError => e
+        logger.error("Static build lock unavailable, building without it: #{e.class}: #{e.message}")
+        nil
+      end
+
       # Only the invocation that sets the flag resets it.
       def run_build(all, paths)
         state[:building] = true
@@ -134,7 +195,7 @@ module V7CMS
       end
 
       def state
-        Thread.current[:v7cms_static_site] ||= { depth: 0, all: false, paths: [], building: false }
+        Thread.current[:v7cms_static_site] ||= { depth: 0, all: false, paths: [], building: false, lock_depth: 0 }
       end
 
       def build_one(path, result)

@@ -115,6 +115,8 @@ Published posts and standard pages are pre-built as static files (`public/posts/
 
 Only paths that the generated `.htaccess` rewrite rules would serve from a file are built: a post slug must not contain a dot, slash, `?` or `#`, and a page's full slug path must be lowercase letters, digits and hyphens. A post or page that does not fit is not written to disk and is served dynamically.
 
+Builds are serialised across processes and threads with an exclusive lock on `public/.static-build.lock`, held while a build renders and writes, so a build cannot write a page it rendered before another build removed it. If the lock cannot be taken, the build runs without it and logs an error.
+
 Models include `V7CMS::StaticSiteTracked` and report each committed change to a change map, which decides what to rebuild:
 
 | Changed record | Rebuilds |

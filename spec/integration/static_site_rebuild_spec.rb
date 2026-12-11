@@ -34,7 +34,8 @@ RSpec.describe 'Static files follow the data', type: :request do
       expect { publish_post(slug: slug) }.not_to raise_error
 
       expect(File.exist?(file('index.html'))).to be(false)
-      expect(Dir.glob('**/*', File::FNM_DOTMATCH, base: root).reject { |f| f.end_with?('.') }).to eq([])
+      written = Dir.glob('**/*', File::FNM_DOTMATCH, base: root).reject { |f| f.end_with?('.') }
+      expect(written - ['.static-build.lock']).to eq([])
     end
   end
 

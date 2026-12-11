@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Static files are now built by rendering each public path through the application (`V7CMS::StaticSite`), so a built page is byte-for-byte what the route returns. `V7CMS::PostRenderer`, `V7CMS::PageRenderer` and `V7CMS::StaticHtmlHelper` are removed
 - `rake v7cms:build` rebuilds everything and prunes: it deletes any `index.html` under `public/posts` and `public/pages` that does not belong to a published post or standard page, including files placed there by hand. `v7cms:regenerate` runs the same build but reports failures without failing (see the upgrade steps). The broken `posts:*` rake tasks are removed
 - Rebuilds triggered during an admin request run once at the end of the request
+- Static builds are serialised across processes with a lock file at `public/.static-build.lock`, so concurrent builds cannot bring back a page that was just unpublished
 
 ### Fixed
 - `/pages/...` and vanity page URLs showed edits made after publishing; they now show the published version

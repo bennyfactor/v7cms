@@ -290,4 +290,95 @@ RSpec.describe V7CMS::StaticSite do
       FileUtils.rm_rf(odd_root) if odd_root
     end
   end
+
+  describe 'build locking' do
+    let(:renderer) { V7CMS::StaticSite::Renderer }
+    let(:ok) { renderer::Result.new(200, 'page body', 'text/html') }
+    let(:gone) { renderer::Result.new(404, '', 'text/html') }
+    let(:lock_file) { File.join(root, '.static-build.lock') }
+
+    # Makes the render of the given thread return a 200 only after the queue
+    # is signalled; every other thread's render sees the page gone.
+    def hold_render_of(holder, rendered, release)
+      allow(renderer).to receive(:render) do
+        next gone unless Thread.current == holder.call
+
+        rendered << true
+        release.pop
+        ok
+      end
+    end
+
+    # Runs a build whose render has returned a 200 and is held, then starts a
+    # second build that sees the page gone. Returns whether the second build
+    # was still waiting while the first was held.
+    def run_interleaved_builds
+      rendered = Queue.new
+      release = Queue.new
+      first = nil
+      hold_render_of(-> { first }, rendered, release)
+      first = Thread.new { described_class.build(['/posts/x']) }
+      rendered.pop
+      second_done = false
+      second = Thread.new { described_class.build(['/posts/x']).tap { second_done = true } }
+      second.join(0.5)
+      held = !second_done
+      release << true
+      [first, second].each { |thread| raise 'build thread hung' unless thread.join(10) }
+      held
+    end
+
+    it 'does not let a build write a response it rendered before another build removed the file' do
+      second_was_held = run_interleaved_builds
+
+      expect(second_was_held).to be(true)
+      expect(built?('posts/x/index.html')).to be(false)
+    end
+
+    it 'lets a build start another build on the same thread without deadlocking' do
+      allow(renderer).to receive(:render).with('/posts/outer').and_wrap_original do
+        described_class.build(['/posts/inner'])
+        ok
+      end
+      allow(renderer).to receive(:render).with('/posts/inner').and_return(ok)
+
+      thread = Thread.new { described_class.build(['/posts/outer']) }
+
+      expect(thread.join(5)).not_to be_nil
+      expect(built?('posts/outer/index.html') && built?('posts/inner/index.html')).to be(true)
+    end
+
+    it 'releases the lock after each build so the next one can run' do
+      allow(renderer).to receive(:render).and_return(ok)
+      described_class.build(['/posts/a'])
+
+      thread = Thread.new { described_class.build(['/posts/b']) }
+
+      expect(thread.join(5)).not_to be_nil
+    end
+
+    it 'builds without the lock, and logs an error, when the lock file cannot be opened' do
+      allow(File).to receive(:open).and_call_original
+      allow(File).to receive(:open).with(lock_file, anything).and_raise(Errno::EACCES)
+      allow(renderer).to receive(:render).and_return(ok)
+      logger = instance_double(Logger)
+      allow(described_class).to receive(:logger).and_return(logger)
+      expect(logger).to receive(:error).with(a_string_matching(/lock/i))
+
+      result = described_class.build(['/posts/x'])
+
+      expect(result[:built]).to eq(['/posts/x'])
+      expect(built?('posts/x/index.html')).to be(true)
+    end
+
+    it 'does not prune the lock file or count it in a full build result' do
+      V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: 'x').publish!
+
+      result = described_class.build_all
+
+      expect(File.exist?(lock_file)).to be(true)
+      expect(result[:removed]).to be_empty
+      expect(result[:failed]).to be_empty
+    end
+  end
 end
