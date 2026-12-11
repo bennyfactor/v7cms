@@ -104,7 +104,7 @@ RSpec.describe 'Redirects API', type: :request do
 
         expect(last_response.status).to eq(422)
         data = JSON.parse(last_response.body)
-        expect(data['errors']).to include(match(/conflicts with reserved path/))
+        expect(data['errors']).to include(a_string_matching(/conflicts with reserved path/))
       end
     end
 
