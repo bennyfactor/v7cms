@@ -21,3 +21,4 @@ module V7CMS
 end
 
 require_relative 'static_site/writer'
+require_relative 'static_site/renderer'

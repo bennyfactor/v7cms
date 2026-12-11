@@ -1,0 +1,42 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+
+RSpec.describe V7CMS::StaticSite::Renderer do
+  it 'returns the same HTML a visitor gets for a published post' do
+    post_record = V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: '<p>Body</p>')
+    post_record.publish!
+
+    result = described_class.render('/posts/hello')
+    get '/posts/hello'
+
+    expect(result).to be_ok
+    expect(result.content_type).to include('text/html')
+    expect(result.body).to eq(last_response.body)
+  end
+
+  it 'reports 404 for an unpublished post, even though an admin could preview it' do
+    V7CMS::Post.create!(title: 'Draft', slug: 'draft', content: '<p>Body</p>')
+
+    result = described_class.render('/posts/draft')
+
+    expect(result.status).to eq(404)
+    expect(result).not_to be_ok
+  end
+
+  it 'marks the request so the app can tell a build from a visit' do
+    seen = nil
+    allow(V7CMS::Application).to receive(:new!).and_wrap_original do |original, *args|
+      app = original.call(*args)
+      allow(app).to receive(:call).and_wrap_original do |call, env|
+        seen = env['v7cms.static_build']
+        call.call(env)
+      end
+      app
+    end
+
+    described_class.render('/posts/none')
+
+    expect(seen).to be(true)
+  end
+end
