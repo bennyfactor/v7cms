@@ -30,6 +30,25 @@ RSpec.describe V7CMS::FormHelper do
     end
   end
 
+  describe '.expand_form_shortcodes' do
+    it 'returns the html and the forms it rendered, each once' do
+      html, forms = test_class.expand_form_shortcodes('[form:contact] [form:contact] [form:missing]')
+
+      expect(html).to include('data-form-slug="contact"')
+      expect(forms).to eq([form])
+    end
+
+    it 'ignores unpublished forms' do
+      form.update!(published: false)
+
+      expect(test_class.expand_form_shortcodes('[form:contact]')).to eq(['', []])
+    end
+
+    it 'passes nil through with no forms' do
+      expect(test_class.expand_form_shortcodes(nil)).to eq([nil, []])
+    end
+  end
+
   describe '.process_form_shortcodes' do
     it 'replaces [form:slug] with rendered form' do
       content = '<p>Contact us below:</p>[form:contact]<p>Thanks!</p>'

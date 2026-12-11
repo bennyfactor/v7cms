@@ -53,6 +53,7 @@
 </div>
 
 <!-- reCAPTCHA Script (Enterprise or Standard v3) -->
+<% @recaptcha_api_loaded = true %>
 <% recaptcha_enterprise = ENV['RECAPTCHA_PROJECT_ID'] && ENV['RECAPTCHA_API_KEY'] %>
 <% if recaptcha_enterprise %>
 <script src="https://www.google.com/recaptcha/enterprise.js?render=<%= ENV['RECAPTCHA_SITE_KEY'] %>"></script>

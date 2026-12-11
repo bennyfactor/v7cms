@@ -164,6 +164,10 @@
         })();
     </script>
 
+    <% if @embedded_forms.present? %>
+    <%= erb :'partials/_form_scripts', layout: false, locals: { forms: @embedded_forms } %>
+    <% end %>
+
     <%= erb :'partials/_body_scripts_custom', layout: false %>
     <script>document.querySelectorAll('[data-current-year]').forEach(function (el) { el.textContent = new Date().getFullYear(); });</script>
 </body>

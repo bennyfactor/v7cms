@@ -305,7 +305,7 @@ module V7CMS
         if logged_in?
           @preview_mode = true
           @title = @post.title
-          @post_content = process_form_shortcodes(@post.content.to_s)
+          @post_content, @embedded_forms = expand_form_shortcodes(@post.content.to_s)
           @description = @post.content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
         else
           status 404
@@ -2794,7 +2794,7 @@ module V7CMS
       version = page.published_version
       raw_content = version ? version.content : page.content
       @page_title = version ? version.title : page.title
-      @page_content = process_form_shortcodes(raw_content)
+      @page_content, @embedded_forms = expand_form_shortcodes(raw_content)
       @title = @page_title
       @description = raw_content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
     end
@@ -2803,7 +2803,7 @@ module V7CMS
     # so draft edits are not shown to visitors.
     def prepare_post_view(version)
       @title = version.title
-      @post_content = process_form_shortcodes(version.content.to_s)
+      @post_content, @embedded_forms = expand_form_shortcodes(version.content.to_s)
       @description = version.content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
     end
 
