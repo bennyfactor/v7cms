@@ -201,6 +201,11 @@ module V7CMS
       end
     end
 
+    # Collect static rebuilds triggered during this request and run them once
+    # at the end. Requests made by the builder itself are left alone.
+    before { V7CMS::StaticSite.begin_request(fresh: true) unless env['v7cms.static_build'] }
+    after  { V7CMS::StaticSite.end_request unless env['v7cms.static_build'] }
+
     # Handle vanity URL redirects (for non-Apache deployments like Docker/Rack)
     # Apache handles these via .htaccess, but we need Sinatra fallback for Rack/Puma
     before do
@@ -300,8 +305,8 @@ module V7CMS
         if logged_in?
           @preview_mode = true
           @title = @post.title
-          @post_content = @post.content
-          @description = @post.content.to_s.gsub(/<[^>]*>/, '')[0..150]
+          @post_content, @embedded_forms = expand_form_shortcodes(@post.content.to_s)
+          @description = @post.content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
         else
           status 404
           @title = '404 - Page Not Found'
@@ -309,9 +314,7 @@ module V7CMS
         end
       else
         # Serve published version content
-        @title = published_version.title
-        @post_content = published_version.content
-        @description = published_version.content.to_s.gsub(/<[^>]*>/, '')[0..150]
+        prepare_post_view(published_version)
       end
 
       @settings = V7CMS::Setting.instance
@@ -343,8 +346,7 @@ module V7CMS
         return erb :'404'
       end
 
-      @title = @page.title
-      @description = @page.content.to_s.gsub(/<[^>]*>/, '')[0..150]
+      prepare_page_view(@page)
 
       # Check if page uses a layout template (blog_grid, blog_list, etc.)
       if @page.uses_layout_template?
@@ -851,6 +853,7 @@ module V7CMS
         slug = $1
         @post = V7CMS::Post.published.find_by(slug: slug) || V7CMS::Post.published.first
         if @post
+          prepare_post_view(@post.published_version)
           @title = "Theme Preview - #{@post.title}"
           erb :post
         else
@@ -863,6 +866,7 @@ module V7CMS
         slug = $1
         @page = V7CMS::Page.published.find_by(slug: slug) || V7CMS::Page.published.first
         if @page
+          prepare_page_view(@page)
           @title = "Theme Preview - #{@page.title}"
           erb :page
         else
@@ -1928,21 +1932,18 @@ module V7CMS
       items = data['items'] || []
 
       begin
-        V7CMS::MenuItem.suppress_regeneration do
-          ActiveRecord::Base.transaction do
-            items.each do |item_data|
-              item = menu.menu_items.find_by(id: item_data['id'])
-              next unless item
+        ActiveRecord::Base.transaction do
+          items.each do |item_data|
+            item = menu.menu_items.find_by(id: item_data['id'])
+            next unless item
 
-              item.update!(position: item_data['position'], parent_id: item_data['parent_id'])
-            end
+            item.update!(position: item_data['position'], parent_id: item_data['parent_id'])
           end
         end
       rescue ActiveRecord::RecordInvalid => e
         halt 422, json({ errors: [e.message] })
       end
 
-      menu.regenerate_all_static_files
       json({ success: true, menu: menu_json(menu, include_items: true) })
     end
 
@@ -2184,6 +2185,7 @@ module V7CMS
       field_ids.each_with_index do |field_id, index|
         V7CMS::FormField.where(id: field_id, form_id: form.id).update_all(position: index)
       end
+      V7CMS::StaticSite.changed(form)
 
       json({ success: true })
     end
@@ -2341,8 +2343,7 @@ module V7CMS
       @page = resolve_page(slug_path)
       pass unless @page
 
-      @title = @page.title
-      @description = @page.content.to_s.gsub(/<[^>]*>/, '')[0..150]
+      prepare_page_view(@page)
 
       if @page.uses_layout_template?
         @items = @page.items_for_display
@@ -2783,6 +2784,27 @@ module V7CMS
       candidates = [base, "#{base}/", request_path].uniq
       rows = V7CMS::Redirect.where(short_path: candidates).to_a
       candidates.lazy.map { |c| rows.find { |r| r.short_path == c } }.find(&:itself)
+    end
+
+    # Sets the view variables for a public page from its published version:
+    # title, content and description come from the published snapshot, so
+    # draft edits to them are not shown to visitors. Not versioned, and so
+    # read from the live record: the hero image.
+    def prepare_page_view(page)
+      version = page.published_version
+      raw_content = version ? version.content : page.content
+      @page_title = version ? version.title : page.title
+      @page_content, @embedded_forms = expand_form_shortcodes(raw_content)
+      @title = @page_title
+      @description = raw_content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
+    end
+
+    # Sets the view variables for a public post from its published version,
+    # so draft edits are not shown to visitors.
+    def prepare_post_view(version)
+      @title = version.title
+      @post_content, @embedded_forms = expand_form_shortcodes(version.content.to_s)
+      @description = version.content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
     end
 
     def resolve_page(slug_path)

@@ -1,6 +1,7 @@
 module V7CMS
   class Page < ActiveRecord::Base
     include V7CMS::Versionable
+    include V7CMS::StaticSiteTracked
 
     STATUSES = %w[draft ready published].freeze
 
@@ -37,12 +38,6 @@ module V7CMS
     before_save :compute_full_slug_path
     after_save :cascade_full_slug_path, if: -> { saved_change_to_slug? || saved_change_to_parent_id? }
 
-    # Static file generation callbacks
-    after_commit :cleanup_old_static_file, if: :should_cleanup_old_static_file?
-    after_commit :generate_static_file, if: :should_generate_static_file?
-    after_commit :remove_static_file, if: :should_remove_static_file?
-    after_destroy :remove_static_file
-
     # Scopes
     scope :published, -> { where.not(published_version_id: nil) }
     scope :top_level, -> { where(parent_id: nil) }
@@ -53,6 +48,12 @@ module V7CMS
       LAYOUT_PAGE_TYPES.include?(page_type)
     end
 
+    # The title visitors see: the published version's, so a title edited in
+    # draft does not reach public pages that mention this one.
+    def public_title
+      published_version&.title || title
+    end
+
     # Get items to display based on content_source
     def items_for_display
       case content_source
@@ -61,7 +62,7 @@ module V7CMS
         scope = scope.joins(:tags).where(tags: { id: content_filter_tag_id }).distinct if content_filter_tag_id.present?
         scope.limit(items_limit)
       else # 'children' is default
-        children.published.ordered.limit(items_limit)
+        published_children.limit(items_limit)
       end
     end
 
@@ -115,7 +116,7 @@ module V7CMS
       return [] if ancestor_ids.empty?
 
       # Load all ancestors in one query and maintain hierarchical order
-      ancestors_hash = V7CMS::Page.where(id: ancestor_ids).index_by(&:id)
+      ancestors_hash = V7CMS::Page.where(id: ancestor_ids).includes(:published_version).index_by(&:id)
       ancestor_ids.map { |aid| ancestors_hash[aid] }.compact
     end
 
@@ -131,6 +132,12 @@ module V7CMS
     # Get breadcrumb trail as array of pages from root to self
     def breadcrumb_trail
       ancestors + [self]
+    end
+
+    # Published children in display order, with their published versions
+    # loaded so listing them (public_title) does not query once per child.
+    def published_children
+      children.published.ordered.includes(:published_version)
     end
 
     # Check if this page has children
@@ -177,32 +184,6 @@ module V7CMS
       end
     end
 
-    def should_cleanup_old_static_file?
-      !destroyed? && published_version_id.present? &&
-        previous_changes.key?('full_slug_path') && previous_changes['full_slug_path'].first.present?
-    end
-
-    def cleanup_old_static_file
-      old_path = previous_changes['full_slug_path'].first
-      PageRenderer.delete_static_file_at(old_path)
-    end
-
-    def should_generate_static_file?
-      published_version_id.present? && !destroyed?
-    end
-
-    def should_remove_static_file?
-      !destroyed? && saved_change_to_published_version_id? && published_version_id.nil?
-    end
-
-    def generate_static_file
-      PageRenderer.write_static_file(self)
-    end
-
-    def remove_static_file
-      PageRenderer.delete_static_file(self)
-    end
-
     def version_metadata
       {
         slug: slug,
@@ -237,14 +218,8 @@ module V7CMS
 
     def cascade_full_slug_path(parent_path = full_slug_path)
       self.class.where(parent_id: id).find_each do |child|
-        old_path = child.full_slug_path
         new_path = "#{parent_path}/#{child.slug}"
         child.update_columns(full_slug_path: new_path)
-        # Regenerate static files for published descendants since update_columns skips callbacks
-        if child.published_version_id.present?
-          PageRenderer.delete_static_file_at(old_path) if old_path.present?
-          PageRenderer.write_static_file(child)
-        end
         child.send(:cascade_full_slug_path, new_path)
       end
     end

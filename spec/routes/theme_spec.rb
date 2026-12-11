@@ -6,7 +6,6 @@ RSpec.describe 'Theme Routes' do
   # Mock callbacks to prevent actual file generation during tests
   before do
     allow_any_instance_of(Theme).to receive(:regenerate_theme_css)
-    allow_any_instance_of(Theme).to receive(:regenerate_all_static_files)
   end
 
   describe 'GET /api/theme' do
@@ -280,6 +279,28 @@ RSpec.describe 'Theme Routes' do
       html = last_response.body
       expect(html).to include('--color-primary: #ff0000;')
       expect(html).to include('--font-size-base: 18px;')
+    end
+
+    it 'shows the published title and content of a page' do
+      page = V7CMS::Page.create!(title: 'Published Title', slug: 'about', content: '<p>Published body</p>')
+      page.publish!
+      page.update!(title: 'Draft Title', content: '<p>Draft body</p>')
+
+      get '/api/theme/preview?page=/pages/about'
+
+      expect(last_response.body).to include('Published Title', 'Published body')
+      expect(last_response.body).not_to include('Draft body')
+    end
+
+    it 'shows the published content of a post and not later draft edits' do
+      post = V7CMS::Post.create!(title: 'Post Title', slug: 'hello', content: '<p>Published post body</p>')
+      post.publish!
+      post.update!(content: '<p>Draft post body</p>')
+
+      get '/api/theme/preview?page=/posts/hello'
+
+      expect(last_response.body).to include('Published post body')
+      expect(last_response.body).not_to include('Draft post body')
     end
   end
 end

@@ -8,16 +8,4 @@
   </div>
 </div>
 
-<script src="/js/forms.js"></script>
-<% if @form.require_recaptcha && ENV['RECAPTCHA_SITE_KEY'] %>
-  <% recaptcha_enterprise = ENV['RECAPTCHA_PROJECT_ID'] && ENV['RECAPTCHA_API_KEY'] %>
-  <% if recaptcha_enterprise %>
-    <script src="https://www.google.com/recaptcha/enterprise.js?render=<%= ENV['RECAPTCHA_SITE_KEY'] %>"></script>
-  <% else %>
-    <script src="https://www.google.com/recaptcha/api.js?render=<%= ENV['RECAPTCHA_SITE_KEY'] %>"></script>
-  <% end %>
-  <script>
-    window.RECAPTCHA_SITE_KEY = <%= ENV['RECAPTCHA_SITE_KEY'].to_json %>;
-    window.RECAPTCHA_ENTERPRISE = <%= (recaptcha_enterprise ? true : false) %>;
-  </script>
-<% end %>
+<%= erb :'partials/_form_scripts', layout: false, locals: { forms: [@form] } %>

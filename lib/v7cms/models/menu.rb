@@ -18,7 +18,7 @@ module V7CMS
     before_validation :generate_slug, if: -> { slug.blank? && name.present? }
     before_validation :normalize_location
 
-    after_commit :regenerate_all_static_files
+    include V7CMS::StaticSiteTracked
 
     def self.at_location(location)
       find_by(location: location)
@@ -30,18 +30,6 @@ module V7CMS
 
     def nested_items
       root_items.includes(children: :linkable, linkable: []).map(&:to_nested_hash)
-    end
-
-    def regenerate_all_static_files
-      require_relative '../helpers/menu_helper'
-      require_relative '../services/post_renderer'
-      require_relative '../services/page_renderer'
-
-      header_html = V7CMS::MenuHelper.render_menu('header')
-      footer_html = V7CMS::MenuHelper.render_menu('footer')
-
-      V7CMS::Post.published.find_each { |post| PostRenderer.write_static_file(post, header_html: header_html, footer_html: footer_html) }
-      V7CMS::Page.published.find_each { |page| PageRenderer.write_static_file(page, header_html: header_html, footer_html: footer_html) }
     end
 
     private

@@ -2,8 +2,8 @@
 
 module V7CMS
   # Maps Theme#header_style and Theme#footer_style to the Tailwind classes
-  # shared by the dynamic layout (views/layout.erb) and the pre-baked static
-  # HTML (PostRenderer/PageRenderer), so a theme change regenerates static
+  # shared by the dynamic layout (views/layout.erb) and the pre-built static
+  # pages (built by V7CMS::StaticSite), so a theme change rebuilds static
   # files that match the dynamic pages.
   module ThemeStyleHelper
     # respond_to? guards keep backward compatibility with databases that

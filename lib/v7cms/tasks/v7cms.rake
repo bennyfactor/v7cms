@@ -285,27 +285,35 @@ namespace :v7cms do
     end
   end
 
-  desc 'Regenerate all static HTML files (posts, pages)'
-  task :regenerate do
+  # Shared by v7cms:build and v7cms:regenerate. Returns true when every path
+  # built. Loads .env first, whatever RACK_ENV is: lib/v7cms.rb skips it in
+  # production, and a build would then bake empty keys into every page.
+  static_build = lambda do
+    begin
+      require 'dotenv'
+      Dotenv.load
+    rescue LoadError
+      nil
+    end
     require 'v7cms'
 
-    puts 'Regenerating static files...'
+    puts 'Building static site...'
+    result = V7CMS::StaticSite.build_all
+    puts "  #{result[:built].size} built, #{result[:removed].size} removed, #{result[:failed].size} failed"
+    result[:failed].each { |path| puts "  FAILED: #{path}" }
+    result[:failed].empty?
+  end
 
-    if defined?(V7CMS::PostRenderer) && defined?(V7CMS::Post)
-      V7CMS::Post.published.find_each do |post|
-        V7CMS::PostRenderer.write_static_file(post)
-        puts "  Rendered post: #{post.slug}"
-      end
-    end
+  desc 'Build every static file and remove files that no longer belong to the site (exits 1 if any path fails)'
+  task :build do
+    abort 'Static build finished with failures' unless static_build.call
+  end
 
-    if defined?(V7CMS::PageRenderer) && defined?(V7CMS::Page)
-      V7CMS::Page.published.find_each do |page|
-        V7CMS::PageRenderer.write_static_file(page)
-        puts "  Rendered page: #{page.slug}"
-      end
-    end
-
-    puts 'Done!'
+  desc 'Same build as v7cms:build, but reports failures and exits 0 so deploy chains keep going'
+  task :regenerate do
+    puts 'WARNING: static build had failures; failed paths keep their previous file, or are served dynamically if they had none' unless static_build.call
+  rescue StandardError => e
+    puts "WARNING: static build raised #{e.class}: #{e.message}; run `rake v7cms:build` for details"
   end
 
   desc 'Copy migrations from gem to project (use FORCE=true to overwrite changed migrations)'

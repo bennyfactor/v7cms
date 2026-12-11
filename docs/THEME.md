@@ -11,7 +11,7 @@ v7cms includes a theme system with 40+ configurable CSS properties. Theme settin
 | `POST` | `/api/theme/reset` | Yes | Reset to defaults |
 | `GET` | `/api/theme/preview` | No | Preview with query params |
 
-Updating the theme automatically regenerates `theme.css` and all static HTML files.
+Updating the theme automatically regenerates `theme.css` and rebuilds all static HTML files.
 
 ## Theme Fields
 
@@ -122,6 +122,6 @@ Updating the theme automatically regenerates `theme.css` and all static HTML fil
 The theme is a singleton ActiveRecord model (`V7CMS::Theme`). When updated, two callbacks fire:
 
 1. **`regenerate_theme_css`** — `ThemeGenerator` reads all field values, maps them to CSS variables using `ThemeConfig::FIELDS`, and writes `public/css/theme.css`
-2. **`regenerate_all_static_files`** — re-renders all published posts and pages to static HTML so they pick up the new theme
+2. **Static rebuild** — the change is reported to `V7CMS::StaticSite`, which rebuilds every published post and page so they pick up the new theme
 
 Field definitions live in `ThemeConfig::FIELDS` (`lib/v7cms/config/theme_fields.rb`), which serves as the single source of truth for database columns, validations, CSS variable mapping, and admin UI rendering.

@@ -1,6 +1,7 @@
 module V7CMS
   class Post < ActiveRecord::Base
     include V7CMS::Versionable
+    include V7CMS::StaticSiteTracked
 
     STATUSES = %w[draft ready published].freeze
 
@@ -16,11 +17,7 @@ module V7CMS
 
     before_validation :generate_slug, on: :create
     before_save :flip_to_draft_on_content_change, if: :should_flip_to_draft?
-
-    # Static file generation callbacks
-    after_commit :generate_static_file, if: :should_generate_static_file?
-    after_commit :remove_static_file, if: :should_remove_static_file?
-    after_destroy :remove_static_file
+    after_save :remember_previous_slug, if: :saved_change_to_slug?
 
     scope :published, -> { where.not(published_version_id: nil) }
     scope :recent, -> { order(created_at: :desc) }
@@ -47,12 +44,42 @@ module V7CMS
       update!(status: 'draft', published_version_id: nil)
     end
 
+    # Every slug this post had before a save since the last reported commit.
+    # previous_changes only describes the last save, so a post renamed twice
+    # before one commit would otherwise leave its first URL behind.
+    #
+    # The list is deliberately not cleared on rollback. after_rollback also
+    # fires when a nested requires_new savepoint rolls back, and clearing then
+    # would drop slugs from the part of the transaction that commits. Building
+    # a path is idempotent and always reflects the committed database: a path
+    # that should exist is rewritten, one that should not is removed. A slug
+    # left over after a rollback can therefore only cause a redundant build
+    # later, never a wrong file. This includes the slug the record currently
+    # has. The list is cleared only once a commit has been reported.
+    def static_stale_slugs
+      (@static_stale_slugs || []).uniq
+    end
+
+    # Called by StaticSiteTracked once the commit has been reported.
+    def after_static_change_reported
+      forget_previous_slugs
+    end
+
     # Backward compatibility
     def published?
       published_version_id.present?
     end
 
     private
+
+    def remember_previous_slug
+      previous = slug_before_last_save
+      (@static_stale_slugs ||= []) << previous if previous
+    end
+
+    def forget_previous_slugs
+      @static_stale_slugs = nil
+    end
 
     def generate_slug
       return if slug.present? || title.blank?
@@ -63,22 +90,6 @@ module V7CMS
         .gsub(/-+/, '-')           # Replace multiple hyphens with single hyphen
         .strip                     # Remove leading/trailing whitespace
         .gsub(/^-|-$/, '')        # Remove leading/trailing hyphens
-    end
-
-    def should_generate_static_file?
-      published_version_id.present? && !destroyed?
-    end
-
-    def should_remove_static_file?
-      !destroyed? && saved_change_to_published_version_id? && published_version_id.nil?
-    end
-
-    def generate_static_file
-      PostRenderer.write_static_file(self)
-    end
-
-    def remove_static_file
-      PostRenderer.delete_static_file(self)
     end
 
     def version_metadata

@@ -1,0 +1,162 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+
+RSpec.describe V7CMS::StaticSite::Writer do
+  let(:root) { V7CMS::StaticSite.root }
+
+  describe '.write' do
+    it 'creates directories and writes the body' do
+      described_class.write('posts/hello/index.html', '<p>hi</p>')
+
+      expect(File.read(File.join(root, 'posts/hello/index.html'))).to eq('<p>hi</p>')
+    end
+
+    it 'replaces an existing file and leaves no temporary files' do
+      described_class.write('posts/hello/index.html', 'one')
+      described_class.write('posts/hello/index.html', 'two')
+
+      expect(File.read(File.join(root, 'posts/hello/index.html'))).to eq('two')
+      expect(Dir.children(File.join(root, 'posts/hello'))).to eq(['index.html'])
+    end
+
+    it 'refuses a path that escapes the root' do
+      expect { described_class.write('posts/../../evil/index.html', 'x') }
+        .to raise_error(described_class::UnsafePath)
+      expect(File.exist?(File.expand_path('../evil/index.html', root))).to be(false)
+    end
+
+    it 'uses a different temporary file name for every write' do
+      sources = []
+      allow(File).to receive(:rename).and_wrap_original do |original, source, dest|
+        sources << source
+        original.call(source, dest)
+      end
+
+      2.times { described_class.write('posts/hello/index.html', 'x') }
+
+      expect(sources.uniq.size).to eq(2)
+    end
+
+    it 'never publishes a partial file when two threads write the same page' do
+      bodies = [('a' * 2_000_000), ('b' * 2_000_000)]
+      dir = File.join(root, 'posts/race')
+      path = File.join(dir, 'index.html')
+
+      threads = bodies.map do |body|
+        Thread.new { 30.times { described_class.write('posts/race/index.html', body) } }
+      end
+      threads.each(&:join)
+
+      expect(bodies).to include(File.read(path))
+      expect(Dir.children(dir)).to eq(['index.html'])
+    end
+
+    it 'does not follow a symlink planted at the temporary path' do
+      victim = File.join(Dir.mktmpdir('v7cms_victim'), 'victim')
+      File.write(victim, 'original')
+      FileUtils.mkdir_p(File.join(root, 'posts/hello'))
+      planted = File.join(root, 'posts/hello/index.html.tmp-fixed')
+      File.symlink(victim, planted)
+      allow(SecureRandom).to receive(:hex).and_return('fixed')
+
+      expect { described_class.write('posts/hello/index.html', 'new') }
+        .to raise_error(Errno::EEXIST)
+      expect(File.read(victim)).to eq('original')
+      expect(File.symlink?(planted)).to be(true)
+    ensure
+      FileUtils.rm_rf(File.dirname(victim))
+    end
+
+    it 'refuses a path containing a NUL byte' do
+      expect { described_class.write("posts/a\0b/index.html", 'x') }
+        .to raise_error(described_class::UnsafePath)
+    end
+
+    it 'refuses to write outside the directories the builder owns' do
+      expect { described_class.write('index.html', 'x') }.to raise_error(described_class::UnsafePath)
+      expect { described_class.write('css/x.css', 'x') }.to raise_error(described_class::UnsafePath)
+      expect(File.exist?(File.join(root, 'index.html'))).to be(false)
+    end
+
+    it 'refuses to delete outside the directories the builder owns' do
+      File.write(File.join(root, 'index.html'), 'keep')
+
+      expect { described_class.delete('index.html') }.to raise_error(described_class::UnsafePath)
+      expect(File.exist?(File.join(root, 'index.html'))).to be(true)
+    end
+
+    it 'refuses a path that only looks like it is inside an owned directory' do
+      expect { described_class.write('posts/../index.html', 'x') }.to raise_error(described_class::UnsafePath)
+      expect { described_class.write('postscript/index.html', 'x') }.to raise_error(described_class::UnsafePath)
+    end
+
+    it 'refuses an absolute path' do
+      expect { described_class.write('/etc/hosts', 'x') }
+        .to raise_error(described_class::UnsafePath)
+    end
+
+    it 'refuses to write through a symlinked directory' do
+      outside = Dir.mktmpdir('v7cms_outside')
+      FileUtils.mkdir_p(File.join(root, 'posts'))
+      File.symlink(outside, File.join(root, 'posts', 'linked'))
+
+      expect { described_class.write('posts/linked/index.html', 'x') }
+        .to raise_error(described_class::UnsafePath)
+      expect(Dir.children(outside)).to be_empty
+    ensure
+      FileUtils.rm_rf(outside)
+    end
+  end
+
+  describe '.delete' do
+    it 'removes the file and its empty parent directories' do
+      described_class.write('pages/a/b/index.html', 'x')
+      described_class.write('pages/a/index.html', 'y')
+
+      described_class.delete('pages/a/b/index.html')
+
+      expect(Dir.exist?(File.join(root, 'pages/a/b'))).to be(false)
+      expect(File.exist?(File.join(root, 'pages/a/index.html'))).to be(true)
+    end
+
+    it 'refuses a path that escapes the root and leaves the outside file alone' do
+      outside = File.expand_path('../outside-keep.txt', root)
+      File.write(outside, 'keep')
+
+      expect { described_class.delete('../outside-keep.txt') }
+        .to raise_error(described_class::UnsafePath)
+      expect(File.exist?(outside)).to be(true)
+    ensure
+      FileUtils.rm_f(outside)
+    end
+
+    it 'refuses a path containing a NUL byte' do
+      expect { described_class.delete("posts/a\0b/index.html") }
+        .to raise_error(described_class::UnsafePath)
+    end
+
+    it 'keeps the top-level directory' do
+      described_class.write('posts/x/index.html', 'x')
+
+      described_class.delete('posts/x/index.html')
+
+      expect(Dir.exist?(File.join(root, 'posts/x'))).to be(false)
+      expect(Dir.exist?(File.join(root, 'posts'))).to be(true)
+    end
+
+    it 'is a no-op for a missing file' do
+      expect(described_class.delete('posts/nope/index.html')).to be(true)
+    end
+
+    it 'raises when the file cannot be deleted, instead of reporting success' do
+      described_class.write('posts/locked/index.html', 'x')
+      target = File.join(File.expand_path(root), 'posts/locked/index.html')
+      allow(File).to receive(:delete).and_call_original
+      allow(File).to receive(:delete).with(target).and_raise(Errno::EACCES)
+
+      expect { described_class.delete('posts/locked/index.html') }.to raise_error(Errno::EACCES)
+      expect(File.exist?(target)).to be(true)
+    end
+  end
+end

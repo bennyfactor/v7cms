@@ -46,8 +46,8 @@ v7cms/
 │       │   ├── gravatar_service.rb # Gravatar URL generation
 │       │   ├── htaccess_generator.rb # Apache .htaccess generation
 │       │   ├── image_transformer.rb  # Image resize/crop (optional)
-│       │   ├── page_renderer.rb    # Static HTML generation for pages
-│       │   ├── post_renderer.rb    # Static HTML generation for posts
+│       │   ├── static_site.rb      # Static site builder (build_all, build paths)
+│       │   ├── static_site/        # Change map, manifest, renderer, writer
 │       │   ├── storage/            # File storage adapters
 │       │   └── theme_generator.rb  # CSS generation from theme settings
 │       ├── views/                  # Default ERB templates
@@ -106,6 +106,32 @@ Custom layouts can be added at `views/layouts/homepage/_name.erb`. A layout that
 5. **Auth routes** — `/auth/*` OmniAuth OAuth flows
 6. **Admin panel** — `/admin/` serves the Alpine.js SPA
 7. **404 handler** — checks redirects again, then serves custom error page or ERB template
+
+## Static Site Builds
+
+Published posts and standard pages are pre-built as static files (`public/posts/<slug>/index.html`, `public/pages/<full_slug_path>/index.html`) so Apache can serve them without starting the Ruby application.
+
+`V7CMS::StaticSite` builds these files by rendering each public path through the application's own routes, as an anonymous visitor. A built file is therefore exactly what the route returns, and the two cannot drift apart. A 200 response is written to its file; a 404, a 410 or a redirect (301, 302, 307, 308) removes the file, so unpublishing, deleting or redirecting needs no special case. Any other status is logged as a failure and the existing file is kept. Writes go to a unique temporary file and are renamed into place, and paths are checked to stay inside `public/posts` or `public/pages`.
+
+Only paths that the generated `.htaccess` rewrite rules would serve from a file are built: a post slug must not contain a dot, slash, `?` or `#`, and a page's full slug path must be lowercase letters, digits and hyphens. A post or page that does not fit is not written to disk and is served dynamically.
+
+Builds are serialised across processes and threads with an exclusive lock on `public/.static-build.lock`, held while a build renders and writes, so a build cannot write a page it rendered before another build removed it. If the lock cannot be taken, the build runs without it and logs an error.
+
+Models include `V7CMS::StaticSiteTracked` and report each committed change to a change map, which decides what to rebuild:
+
+| Changed record | Rebuilds |
+|----------------|----------|
+| Setting, Theme, Menu, MenuItem, Form, FormField, Page | Everything |
+| Post | The post itself, plus its old URL when the slug changed (the old file is removed) |
+| Post that a menu links to | Everything |
+
+Layout-template pages (`blog_list`, `portfolio`, and so on) are not built; they are always served dynamically because they list other content.
+
+During an admin request, changes are collected and built once at the end of the request (`StaticSite.begin_request` / `end_request`). Reordering a menu, which commits one record per item, produces a single rebuild. A build failure is logged and never fails the request.
+
+`rake v7cms:build` runs a full build and also prunes: it deletes any `index.html` under `public/posts` and `public/pages` that does not belong to a published post or standard page, including files placed there by hand. Run it on every deploy. It exits 1 if any path fails to build. `rake v7cms:regenerate` runs the same build and prints the same output, but only warns about failures and exits 0, so deploy scripts that chain it between `db:migrate` and a restart keep going. Both tasks load the project's `.env` before building, whatever `RACK_ENV` is.
+
+The footer copyright year is built in as fallback text inside `<span data-current-year>`, and a small inline script replaces it with the browser's current year, so built pages do not freeze it.
 
 ## Database Schema
 

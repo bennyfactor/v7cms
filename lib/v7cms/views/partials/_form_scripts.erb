@@ -1,0 +1,19 @@
+<%# Scripts every page showing form(s) needs: the submit handler, and the
+    reCAPTCHA API and config when any of the forms requires it. Local: forms.
+    A post's comment section loads the reCAPTCHA API itself and says so in
+    @recaptcha_api_loaded, so the API script is not loaded twice. %>
+<script src="/js/forms.js"></script>
+<% if forms.any?(&:require_recaptcha) && ENV['RECAPTCHA_SITE_KEY'] %>
+  <% recaptcha_enterprise = ENV['RECAPTCHA_PROJECT_ID'] && ENV['RECAPTCHA_API_KEY'] %>
+  <% unless @recaptcha_api_loaded %>
+    <% if recaptcha_enterprise %>
+      <script src="https://www.google.com/recaptcha/enterprise.js?render=<%= ENV['RECAPTCHA_SITE_KEY'] %>"></script>
+    <% else %>
+      <script src="https://www.google.com/recaptcha/api.js?render=<%= ENV['RECAPTCHA_SITE_KEY'] %>"></script>
+    <% end %>
+  <% end %>
+  <script>
+    window.RECAPTCHA_SITE_KEY = <%= ENV['RECAPTCHA_SITE_KEY'].to_json %>;
+    window.RECAPTCHA_ENTERPRISE = <%= (recaptcha_enterprise ? true : false) %>;
+  </script>
+<% end %>

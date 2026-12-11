@@ -120,10 +120,10 @@ docker run -d \
 docker exec v7cms bundle exec rake db:migrate
 ```
 
-4. **Regenerate static files:**
+4. **Build static files:**
 
 ```bash
-docker exec v7cms bundle exec rake v7cms:regenerate
+docker exec v7cms bundle exec rake v7cms:build
 ```
 
 ### Docker Compose Production
@@ -159,7 +159,7 @@ Deploy:
 ```bash
 docker-compose -f docker-compose.prod.yml up -d
 docker-compose -f docker-compose.prod.yml exec web bundle exec rake db:migrate
-docker-compose -f docker-compose.prod.yml exec web bundle exec rake v7cms:regenerate
+docker-compose -f docker-compose.prod.yml exec web bundle exec rake v7cms:build
 ```
 
 ---
@@ -235,10 +235,10 @@ Or run manual setup (see [Manual Setup section](#manual-setup-alternative) below
 RACK_ENV=production bundle exec rake db:migrate
 ```
 
-#### 7. Regenerate Static Files
+#### 7. Build Static Files
 
 ```bash
-RACK_ENV=production bundle exec rake v7cms:regenerate
+RACK_ENV=production bundle exec rake v7cms:build
 ```
 
 Static files are generated at `public/posts/<slug>/index.html` and `public/pages/<full_slug_path>/index.html` (pages support nesting, e.g. `public/pages/parent/child/index.html`).
@@ -385,8 +385,8 @@ cp db/backups/cms-<timestamp>.db db/cms.db
 # Restart application
 docker-compose up -d
 
-# Regenerate static files (if needed)
-docker exec v7cms bundle exec rake v7cms:regenerate
+# Build static files (if needed)
+docker exec v7cms bundle exec rake v7cms:build
 ```
 
 ---
@@ -488,15 +488,15 @@ sqlite3 db/cms.db "UPDATE users SET admin = 1 WHERE email = 'user@example.com';"
 mkdir -p public/posts public/pages
 chmod 755 public/posts public/pages
 
-# Manually regenerate all files
-bundle exec rake v7cms:regenerate
+# Manually rebuild all files
+bundle exec rake v7cms:build
 
 # Verify files created
 ls -la public/posts/
 ls -la public/pages/
 
-# Check service logs for errors
-grep -i "error" logs/production.log | grep -i "renderer"
+# Check the logs for failed builds (each failure is logged as "Static build failed for <path>")
+grep "Static build failed" logs/production.log
 ```
 
 ### Issue: Comments Not Showing
@@ -604,14 +604,14 @@ ls -lh db/cms.db
 
 The CMS pre-renders all published posts and standard pages as static HTML. Apache serves these files directly, bypassing the Ruby application entirely for maximum performance. Layout-template pages (blog lists, portfolios, and so on) are served dynamically so they always reflect the current posts and child pages.
 
-Regenerate static files after:
-- Theme changes
-- Settings changes
-- Bulk post/page imports
-- Deployment
+The builder renders each public path through the application, so a built file is exactly what the route returns. Saving a Setting, Theme, Menu, Form or Page rebuilds everything; saving a Post rebuilds that post (plus its old URL if the slug changed, or everything if a menu links to it). Rebuilds run once at the end of each admin request.
+
+Run `rake v7cms:build` on every deploy, and after bulk imports or any change made outside the admin (direct database edits, restored backups). It also removes every `index.html` under `public/posts` and `public/pages` that does not belong to a published post or standard page, including files placed there by hand.
+
+`v7cms:build` prints the counts and each `FAILED:` path, and exits 1 if any path failed; an error raised by the build propagates. `v7cms:regenerate` runs the same build but never fails the deploy: it prints a warning for failed paths or for a raised error and exits 0, so it is the one to put in a deploy chain between `db:migrate` and the restart (`rake db:migrate && rake v7cms:regenerate && <restart>`); a path that failed to build keeps its previous file, or is served dynamically if it never had one, until the cause is fixed. Both tasks load `.env` themselves, so the reCAPTCHA site key is in the built pages whatever `RACK_ENV` is. Failed paths are also logged as `Static build failed for <path>`.
 
 ```bash
-bundle exec rake v7cms:regenerate
+bundle exec rake v7cms:build
 ```
 
 ---
@@ -758,7 +758,7 @@ Before going live:
 - [ ] ADMIN_EMAILS whitelist configured
 - [ ] HTTPS enforced
 - [ ] Database migrations run
-- [ ] Static files regenerated
+- [ ] Static files built (`rake v7cms:build`)
 - [ ] Backups configured and tested
 - [ ] Monitoring in place
 - [ ] Error logging configured

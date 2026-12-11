@@ -34,8 +34,7 @@ module V7CMS
     validates :custom_css, length: { maximum: 10000 }, allow_blank: true
 
     # Callbacks
-    after_commit :regenerate_theme_css
-    after_commit :regenerate_all_static_files
+    after_commit :publish_theme_change
 
     # Reset to default values using ThemeConfig
     def reset_to_defaults!
@@ -45,17 +44,16 @@ module V7CMS
 
     private
 
+    # The pages link to theme.css, so it is written before they are rebuilt.
+    # ThemeGenerator logs its own failures, so a CSS problem never blocks the rebuild.
+    def publish_theme_change
+      regenerate_theme_css
+      V7CMS::StaticSite.changed(self)
+    end
+
     def regenerate_theme_css
       require_relative '../services/theme_generator'
       ThemeGenerator.generate_and_write(self)
-    end
-
-    def regenerate_all_static_files
-      require_relative '../services/post_renderer'
-      require_relative '../services/page_renderer'
-
-      V7CMS::Post.published.find_each { |post| PostRenderer.write_static_file(post) }
-      V7CMS::Page.published.find_each { |page| PageRenderer.write_static_file(page) }
     end
   end
 end
