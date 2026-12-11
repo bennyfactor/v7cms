@@ -149,14 +149,20 @@ module V7CMS
       def with_build_lock(&)
         return nested_build(&) if state[:lock_depth].positive?
 
-        file = open_build_lock
-        return nested_build(&) unless file
-
+        entered = false
         begin
-          nested_build(&)
-        ensure
-          file.close # closing the descriptor releases the lock
+          FileUtils.mkdir_p(root)
+          File.open(File.join(root, '.static-build.lock'), File::RDWR | File::CREAT) do |file|
+            file.flock(File::LOCK_EX) # closing the descriptor releases the lock
+            entered = true
+            return nested_build(&)
+          end
+        rescue StandardError => e
+          raise if entered # the build's own error, not a lock failure
+
+          logger.error("Static build lock unavailable, building without it: #{e.class}: #{e.message}")
         end
+        nested_build(&)
       end
 
       def nested_build
@@ -164,21 +170,6 @@ module V7CMS
         yield
       ensure
         state[:lock_depth] -= 1
-      end
-
-      def open_build_lock
-        FileUtils.mkdir_p(root)
-        file = File.open(File.join(root, '.static-build.lock'), File::RDWR | File::CREAT)
-        begin
-          file.flock(File::LOCK_EX)
-        rescue StandardError
-          file.close
-          raise
-        end
-        file
-      rescue StandardError => e
-        logger.error("Static build lock unavailable, building without it: #{e.class}: #{e.message}")
-        nil
       end
 
       # Only the invocation that sets the flag resets it.
