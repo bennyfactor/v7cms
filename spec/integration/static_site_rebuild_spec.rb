@@ -111,6 +111,98 @@ RSpec.describe 'Static files follow the data', type: :request do
     expect(File.read(file('posts/hello/index.html'))).not_to include('Secret draft')
   end
 
+  it 'removes the file of a published page converted to a layout page and keeps its child' do
+    parent = publish_page(title: 'Parent', slug: 'parent')
+    publish_page(title: 'Child', slug: 'child', parent: parent)
+    expect(File.exist?(file('pages/parent/index.html'))).to be(true)
+
+    parent.update!(page_type: 'blog_list')
+    parent.publish!
+
+    expect(File.exist?(file('pages/parent/index.html'))).to be(false)
+    expect(File.exist?(file('pages/parent/child/index.html'))).to be(true)
+  end
+
+  it 'removes an unpublished parent but keeps the child, which the route still serves' do
+    parent = publish_page(title: 'Parent', slug: 'parent')
+    publish_page(title: 'Child', slug: 'child', parent: parent)
+
+    parent.unpublish!
+
+    expect(File.exist?(file('pages/parent/index.html'))).to be(false)
+    expect(File.exist?(file('pages/parent/child/index.html'))).to be(true)
+    get '/pages/parent/child'
+    expect(last_response.status).to eq(200)
+  end
+
+  context 'when destroying a record with dependents outside a request' do
+    it 'rebuilds once for a menu with three items' do
+      menu = V7CMS::Menu.create!(name: 'Main', location: 'header')
+      3.times { |i| menu.menu_items.create!(label: "Item #{i}", link_type: 'custom', url: '/x') }
+
+      expect(V7CMS::StaticSite).to receive(:build_all).once.and_call_original
+
+      menu.destroy!
+    end
+
+    it 'rebuilds once for a form with three fields' do
+      form = V7CMS::Form.create!(name: 'Contact', slug: 'contact', published: true)
+      3.times { |i| form.form_fields.create!(field_type: 'text', name: "f#{i}", label: "Field #{i}") }
+
+      expect(V7CMS::StaticSite).to receive(:build_all).once.and_call_original
+
+      form.destroy!
+    end
+
+    it 'rebuilds once for a page with two children' do
+      parent = publish_page(title: 'Parent', slug: 'parent')
+      2.times { |i| V7CMS::Page.create!(title: "Kid #{i}", slug: "kid-#{i}", content: 'x', parent: parent) }
+
+      expect(V7CMS::StaticSite).to receive(:build_all).once.and_call_original
+
+      parent.destroy!
+    end
+
+    it 'rebuilds once for a menu item with nested children' do
+      menu = V7CMS::Menu.create!(name: 'Main', location: 'header')
+      top = menu.menu_items.create!(label: 'Top', link_type: 'custom', url: '/x')
+      2.times { |i| menu.menu_items.create!(label: "Sub #{i}", link_type: 'custom', url: '/y', parent: top) }
+
+      expect(V7CMS::StaticSite).to receive(:build_all).once.and_call_original
+
+      top.destroy!
+    end
+  end
+
+  it 'regenerates theme.css before reporting a theme change' do
+    theme = V7CMS::Theme.instance
+
+    expect(V7CMS::ThemeGenerator).to receive(:generate_and_write).with(theme).ordered
+    expect(V7CMS::StaticSite).to receive(:changed).with(theme).ordered
+
+    theme.update!(font_body: 'Georgia')
+  end
+
+  it 'shows reordered form fields in pages that embed the form' do
+    user = V7CMS::User.create!(email: 'test@example.com', name: 'Test', provider: 'google_oauth2', uid: '12345', admin: true)
+    form = V7CMS::Form.create!(name: 'Contact', slug: 'contact', published: true)
+    first = form.form_fields.create!(field_type: 'text', name: 'alpha', label: 'Alpha label')
+    second = form.form_fields.create!(field_type: 'text', name: 'omega', label: 'Omega label')
+    first.update_columns(position: 0)
+    second.update_columns(position: 1)
+    publish_page(title: 'Reach us', slug: 'reach', content: '[form:contact]')
+    html = File.read(file('pages/reach/index.html'))
+    expect(html.index('Alpha label')).to be < html.index('Omega label')
+
+    env 'rack.session', { user_id: user.id }
+    put "/api/forms/#{form.id}/reorder-fields", { field_ids: [second.id, first.id] }.to_json,
+        { 'CONTENT_TYPE' => 'application/json', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest' }
+
+    expect(last_response.status).to eq(200)
+    html = File.read(file('pages/reach/index.html'))
+    expect(html.index('Omega label')).to be < html.index('Alpha label')
+  end
+
   context 'with a menu reorder request' do
     let(:user) { V7CMS::User.create!(email: 'test@example.com', name: 'Test', provider: 'google_oauth2', uid: '12345', admin: true) }
     let(:menu) { V7CMS::Menu.create!(name: 'Main', location: 'header') }

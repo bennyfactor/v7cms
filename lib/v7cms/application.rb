@@ -2185,6 +2185,7 @@ module V7CMS
       field_ids.each_with_index do |field_id, index|
         V7CMS::FormField.where(id: field_id, form_id: form.id).update_all(position: index)
       end
+      V7CMS::StaticSite.changed(form)
 
       json({ success: true })
     end
