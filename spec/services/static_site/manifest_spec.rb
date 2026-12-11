@@ -1,0 +1,31 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+
+RSpec.describe V7CMS::StaticSite::Manifest do
+  describe '.file_for' do
+    it 'maps post and page paths to index files' do
+      expect(described_class.file_for('/posts/hello')).to eq('posts/hello/index.html')
+      expect(described_class.file_for('/pages/a/b')).to eq('pages/a/b/index.html')
+    end
+
+    it 'returns nil for paths this section does not build' do
+      expect(described_class.file_for('/')).to be_nil
+      expect(described_class.file_for('/feed/rss')).to be_nil
+      expect(described_class.file_for('/about')).to be_nil
+    end
+  end
+
+  describe '.paths' do
+    it 'lists published posts and published standard pages only' do
+      V7CMS::Post.create!(title: 'Live', slug: 'live', content: 'x').publish!
+      V7CMS::Post.create!(title: 'Draft', slug: 'draft', content: 'x')
+      parent = V7CMS::Page.create!(title: 'Parent', slug: 'parent', content: 'x')
+      parent.publish!
+      V7CMS::Page.create!(title: 'Child', slug: 'child', content: 'x', parent: parent).publish!
+      V7CMS::Page.create!(title: 'Blog', slug: 'blog', content: 'x', page_type: 'blog_list').publish!
+
+      expect(described_class.paths).to contain_exactly('/posts/live', '/pages/parent', '/pages/parent/child')
+    end
+  end
+end
