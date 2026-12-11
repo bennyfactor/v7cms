@@ -39,4 +39,21 @@ RSpec.describe V7CMS::StaticSite::Renderer do
 
     expect(seen).to be(true)
   end
+
+  it 'renders anonymously: no session contents and no cookie reach the app' do
+    seen = nil
+    allow(V7CMS::Application).to receive(:new!).and_wrap_original do |original, *args|
+      app = original.call(*args)
+      allow(app).to receive(:call).and_wrap_original do |call, env|
+        seen = env
+        call.call(env)
+      end
+      app
+    end
+
+    described_class.render('/posts/none')
+
+    expect(seen['rack.session']).to eq({})
+    expect(seen).not_to have_key('HTTP_COOKIE')
+  end
 end

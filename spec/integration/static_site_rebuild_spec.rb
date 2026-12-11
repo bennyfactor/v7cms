@@ -279,6 +279,38 @@ RSpec.describe 'Static files follow the data', type: :request do
     expect(html.index('Omega label')).to be < html.index('Alpha label')
   end
 
+  context 'when an admin publishes through the API' do
+    let(:user) { V7CMS::User.create!(email: 'test@example.com', name: 'Test', provider: 'google_oauth2', uid: '12345', admin: true) }
+    let(:ajax) { { 'CONTENT_TYPE' => 'application/json', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest' } }
+    let(:draft) { V7CMS::Post.create!(title: 'Fresh', slug: 'fresh', content: '<p>Body</p>') }
+
+    before { env 'rack.session', { user_id: user.id } }
+
+    it 'builds the same page an anonymous visitor gets, without the preview banner' do
+      post "/api/posts/#{draft.id}/publish", '{}', ajax
+      expect(last_response.status).to eq(200)
+
+      env 'rack.session', {}
+      get '/posts/fresh'
+
+      built = File.read(file('posts/fresh/index.html'))
+      expect(built).to eq(last_response.body)
+      expect(built).not_to include('Preview Mode')
+    end
+
+    it 'still answers normally, and logs the failure, when the static build raises' do
+      logger = instance_double(Logger, error: nil)
+      allow(V7CMS::StaticSite).to receive(:logger).and_return(logger)
+      allow(V7CMS::StaticSite::Renderer).to receive(:render).and_raise('renderer exploded')
+      expect(logger).to receive(:error).with(a_string_including('Static build failed for /posts/fresh'))
+
+      post "/api/posts/#{draft.id}/publish", '{}', ajax
+
+      expect(last_response.status).to eq(200)
+      expect(JSON.parse(last_response.body).dig('post', 'slug')).to eq('fresh')
+    end
+  end
+
   context 'with a menu reorder request' do
     let(:user) { V7CMS::User.create!(email: 'test@example.com', name: 'Test', provider: 'google_oauth2', uid: '12345', admin: true) }
     let(:menu) { V7CMS::Menu.create!(name: 'Main', location: 'header') }
