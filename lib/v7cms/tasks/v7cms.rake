@@ -311,7 +311,7 @@ namespace :v7cms do
 
   desc 'Same build as v7cms:build, but reports failures and exits 0 so deploy chains keep going'
   task :regenerate do
-    puts 'WARNING: static build had failures; those pages are served dynamically until fixed' unless static_build.call
+    puts 'WARNING: static build had failures; failed paths keep their previous file, or are served dynamically if they had none' unless static_build.call
   end
 
   desc 'Copy migrations from gem to project (use FORCE=true to overwrite changed migrations)'

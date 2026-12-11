@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Static files are now built by rendering each public path through the application (`V7CMS::StaticSite`), so a built page is byte-for-byte what the route returns. `V7CMS::PostRenderer`, `V7CMS::PageRenderer` and `V7CMS::StaticHtmlHelper` are removed
-- `rake v7cms:build` rebuilds everything and deletes built files that no longer belong to a published post or page. `v7cms:regenerate` is kept as an alias. The broken `posts:*` rake tasks are removed
+- `rake v7cms:build` rebuilds everything and prunes: it deletes any `index.html` under `public/posts` and `public/pages` that does not belong to a published post or standard page, including files placed there by hand. `v7cms:regenerate` runs the same build but reports failures without failing (see the upgrade steps). The broken `posts:*` rake tasks are removed
 - Rebuilds triggered during an admin request run once at the end of the request
 
 ### Fixed
@@ -18,9 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Static files went stale after: any Setting change (site title, tagline, footer, date format, meta tags), a post slug change (the old URL kept serving), publishing or removing a child page (parent subpage list), and editing a form embedded in a post or page
 - Published posts had no comments section, because the static template never included it
 - The copyright year was frozen at build time
+- Post slugs that could not be served statically (containing dots or other characters outside the `.htaccess` rewrite pattern) are no longer written to disk; those posts are served dynamically
+
+### Known limitations
+- A page's hero image changes on the public page as soon as it is saved, before publishing, because it is not versioned
 
 **Upgrade steps:** this is a minor-version bump, so a Gemfile pinned to `~> 0.3.0` will not pick it up. Change the constraint to `~> 0.4.0`, run `bundle update v7cms`, then run `bundle exec rake v7cms:build`.
 
+`v7cms:build` exits non-zero if any path fails to build. `v7cms:regenerate` runs the same build and prints the same output, but only warns about failures and exits 0, so existing deploy chains (`db:migrate && v7cms:regenerate && restart`) keep going. Both tasks now load `.env` before building.
 ---
 
 ## [0.3.15] - 2026-12-10
