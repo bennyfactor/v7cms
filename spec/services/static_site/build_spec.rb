@@ -48,6 +48,18 @@ RSpec.describe V7CMS::StaticSite do
       expect(File.read(File.join(root, 'posts/hello/index.html'))).not_to include('UNSAVED')
     end
 
+    it 'reports a failure, not a removal, when the stale file cannot be deleted' do
+      V7CMS::StaticSite::Writer.write('posts/gone/index.html', 'stale')
+      target = File.join(File.expand_path(root), 'posts/gone/index.html')
+      allow(File).to receive(:delete).and_call_original
+      allow(File).to receive(:delete).with(target).and_raise(Errno::EACCES)
+
+      result = described_class.build(['/posts/gone'])
+
+      expect(result).to eq(built: [], removed: [], failed: ['/posts/gone'])
+      expect(built?('posts/gone/index.html')).to be(true)
+    end
+
     context 'when the app answers with a redirect or a gone status' do
       before do
         V7CMS::Setting.instance.update!(reserved_redirect_paths: '/admin')
@@ -75,6 +87,17 @@ RSpec.describe V7CMS::StaticSite do
           expect(built?('posts/hello/index.html')).to be(false)
         end
       end
+    end
+
+    it 'builds only the post with a plain slug when another slug would be percent-decoded' do
+      V7CMS::Post.create!(title: 'A', slug: 'a', content: 'content of a').publish!
+      V7CMS::Post.create!(title: 'Pct', slug: '%61', content: 'content of pct').publish!
+
+      result = described_class.build_all
+
+      expect(result[:built]).to eq(['/posts/a'])
+      expect(Dir.glob('posts/*/index.html', base: root)).to eq(['posts/a/index.html'])
+      expect(File.read(File.join(root, 'posts/a/index.html'))).to include('content of a')
     end
 
     it 'ignores paths the manifest does not map' do
@@ -107,12 +130,19 @@ RSpec.describe V7CMS::StaticSite do
     let(:renderer) { V7CMS::StaticSite::Renderer }
     let(:writer) { V7CMS::StaticSite::Writer }
 
+    # A file left over from before the build started.
+    def write_stale(relative)
+      writer.write(relative, 'stale')
+      long_ago = Time.now - 60
+      File.utime(long_ago, long_ago, File.join(root, relative))
+    end
+
     it 'builds every manifest path and prunes files that belong to nothing' do
       V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: 'x').publish!
       V7CMS::Page.create!(title: 'Live', slug: 'live', content: 'x').publish!
-      writer.write('posts/old-slug/index.html', 'stale')
-      writer.write('pages/deleted/index.html', 'stale')
-      writer.write('pages/a/b/index.html', 'stale')
+      write_stale('posts/old-slug/index.html')
+      write_stale('pages/deleted/index.html')
+      write_stale('pages/a/b/index.html')
       FileUtils.mkdir_p(File.join(described_class.root, 'css'))
       File.write(File.join(described_class.root, 'css/theme.css'), 'not ours')
 
@@ -129,7 +159,7 @@ RSpec.describe V7CMS::StaticSite do
       parent.publish!
       child = V7CMS::Page.create!(title: 'Child', slug: 'child', content: 'x', parent: parent)
       child.publish!
-      writer.write('pages/other/deep/index.html', 'stale')
+      write_stale('pages/other/deep/index.html')
 
       described_class.build_all
 
@@ -138,8 +168,8 @@ RSpec.describe V7CMS::StaticSite do
     end
 
     it 'keeps going and reports the file when a prune fails' do
-      writer.write('posts/stale-a/index.html', 'stale')
-      writer.write('posts/stale-b/index.html', 'stale')
+      write_stale('posts/stale-a/index.html')
+      write_stale('posts/stale-b/index.html')
       allow(writer).to receive(:delete).and_call_original
       allow(writer).to receive(:delete).with('posts/stale-a/index.html').and_raise(writer::UnsafePath, 'nope')
 
@@ -189,12 +219,58 @@ RSpec.describe V7CMS::StaticSite do
       expect(built?('posts/just-published/index.html')).to be(true)
     end
 
+    it 'keeps a stale file whose post is published while the build runs' do
+      V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: 'x').publish!
+      late = V7CMS::Post.create!(title: 'Late', slug: 'late', content: 'late body')
+      write_stale('posts/late/index.html')
+      published = false
+      allow(renderer).to receive(:render).and_wrap_original do |original, path|
+        unless published
+          published = true
+          late.publish!
+          described_class.build(['/posts/late'])
+          # Leave the file looking old, so only the fresh manifest can save it.
+          long_ago = Time.now - 60
+          File.utime(long_ago, long_ago, File.join(root, 'posts/late/index.html'))
+        end
+        original.call(path)
+      end
+
+      described_class.build_all
+
+      expect(File.read(File.join(root, 'posts/late/index.html'))).to include('late body')
+    end
+
+    it 'keeps a stale file that is rewritten while the build runs, even if no manifest lists it' do
+      write_stale('posts/rewritten/index.html')
+      V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: 'x').publish!
+      allow(renderer).to receive(:render).and_wrap_original do |original, path|
+        writer.write('posts/rewritten/index.html', 'fresh')
+        original.call(path)
+      end
+
+      result = described_class.build_all
+
+      expect(File.read(File.join(root, 'posts/rewritten/index.html'))).to eq('fresh')
+      expect(result[:removed]).not_to include('posts/rewritten/index.html')
+    end
+
+    it 'still prunes a stale file nothing touched during the build' do
+      write_stale('posts/untouched/index.html')
+      V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: 'x').publish!
+
+      result = described_class.build_all
+
+      expect(built?('posts/untouched/index.html')).to be(false)
+      expect(result[:removed]).to include('posts/untouched/index.html')
+    end
+
     it 'prunes when the root path contains glob metacharacters' do
       original_root = described_class.root
       odd_root = File.join(original_root, 'odd[x]')
       FileUtils.mkdir_p(odd_root)
       described_class.root = odd_root
-      writer.write('posts/stale/index.html', 'stale')
+      write_stale('posts/stale/index.html')
 
       result = described_class.build_all
 

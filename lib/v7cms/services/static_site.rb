@@ -34,20 +34,27 @@ module V7CMS
       end
 
       # Builds every manifest path, then removes owned files that belong to no
-      # path. Only files that existed when the build started are considered for
-      # removal. Remaining limitation: a page published during a full build
-      # keeps its file (it is never pruned), and a page unpublished during a
-      # full build is cleaned up by its own change event. Failures of a single
-      # path or file are recorded in the result; errors reading the manifest or
-      # the directory propagate (the queue's flush rescues them, the rake task
-      # shows them).
+      # path. Only files that existed when the build started are candidates,
+      # and a candidate is kept when it is listed by a manifest read fresh just
+      # before pruning (so a post published during the build survives) or when
+      # its mtime is at or after the build start (so a replacement written by
+      # anyone during the build survives). Not guaranteed: a publish that lands
+      # between the fresh manifest read and the delete of its stale file can
+      # still lose the file, and a clock step or a coarse filesystem mtime can
+      # misjudge a write made within the same timestamp tick as the start. A
+      # page unpublished during a full build is cleaned up by its own change
+      # event. Failures of a single path or file are recorded in the result;
+      # errors reading the manifest or the directory propagate (the queue's
+      # flush rescues them, the rake task shows them).
       def build_all
         V7CMS::Setting.clear_cache!
+        started_at = Time.now
         existing = owned_files
-        paths = Manifest.paths
-        result = build(paths)
-        expected = paths.filter_map { |path| Manifest.file_for(path) }.to_set
-        existing.each { |relative| prune(relative, result) unless expected.include?(relative) }
+        result = build(Manifest.paths)
+        expected = Manifest.paths.filter_map { |path| Manifest.file_for(path) }.to_set
+        existing.each do |relative|
+          prune(relative, result) unless expected.include?(relative) || rewritten_since?(relative, started_at)
+        end
         result
       end
 
@@ -151,6 +158,12 @@ module V7CMS
       rescue StandardError => e
         logger.error("Static prune failed for #{relative}: #{e.class}: #{e.message}")
         result[:failed] << relative
+      end
+
+      def rewritten_since?(relative, started_at)
+        File.mtime(File.join(root, relative)) >= started_at
+      rescue Errno::ENOENT
+        true # already gone, nothing to prune
       end
 
       def owned_files

@@ -33,7 +33,11 @@ module V7CMS
 
       def delete(relative_path) # rubocop:disable Naming/PredicateMethod
         target = resolve!(relative_path)
-        FileUtils.rm_f(target)
+        begin
+          File.delete(target)
+        rescue Errno::ENOENT
+          # already gone: the goal state
+        end
         prune_empty_directories(File.dirname(target))
         true
       end

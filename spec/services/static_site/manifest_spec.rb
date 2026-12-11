@@ -27,6 +27,12 @@ RSpec.describe V7CMS::StaticSite::Manifest do
     end
   end
 
+  it 'returns nil for post slugs the router would decode or split' do
+    expect(described_class.file_for('/posts/%61')).to be_nil
+    expect(described_class.file_for('/posts/a b')).to be_nil
+    expect(described_class.file_for("/posts/a\tb")).to be_nil
+  end
+
   describe '.paths' do
     it 'lists published posts and published standard pages only' do
       V7CMS::Post.create!(title: 'Live', slug: 'live', content: 'x').publish!

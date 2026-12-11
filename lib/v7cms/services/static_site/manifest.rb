@@ -12,7 +12,9 @@ module V7CMS
 
       # These mirror the rewrite rules in templates/htaccess.template. Apache
       # serves nothing else from posts/ and pages/, so nothing else is built.
-      POST_PATH = %r{\A/posts/([^/.?#]+)\z}
+      # Slugs with % or whitespace are left to the dynamic route: the router
+      # would decode them to a different slug.
+      POST_PATH = %r{\A/posts/([^/.?#%\s]+)\z}
       PAGE_PATH = %r{\A/pages/([a-z0-9-]+(?:/[a-z0-9-]+)*)\z}
 
       module_function

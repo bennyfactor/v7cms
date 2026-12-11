@@ -148,5 +148,15 @@ RSpec.describe V7CMS::StaticSite::Writer do
     it 'is a no-op for a missing file' do
       expect(described_class.delete('posts/nope/index.html')).to be(true)
     end
+
+    it 'raises when the file cannot be deleted, instead of reporting success' do
+      described_class.write('posts/locked/index.html', 'x')
+      target = File.join(File.expand_path(root), 'posts/locked/index.html')
+      allow(File).to receive(:delete).and_call_original
+      allow(File).to receive(:delete).with(target).and_raise(Errno::EACCES)
+
+      expect { described_class.delete('posts/locked/index.html') }.to raise_error(Errno::EACCES)
+      expect(File.exist?(target)).to be(true)
+    end
   end
 end
