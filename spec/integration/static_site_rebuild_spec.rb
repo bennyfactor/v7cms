@@ -29,6 +29,15 @@ RSpec.describe 'Static files follow the data', type: :request do
     expect(File.exist?(file('posts/hello/index.html'))).to be(false)
   end
 
+  ['..', '.htaccess', 'a?b', 'a.b'].each do |slug|
+    it "writes nothing outside posts/ when a post has the slug #{slug.inspect}" do
+      expect { publish_post(slug: slug) }.not_to raise_error
+
+      expect(File.exist?(file('index.html'))).to be(false)
+      expect(Dir.glob('**/*', File::FNM_DOTMATCH, base: root).reject { |f| f.end_with?('.') }).to eq([])
+    end
+  end
+
   it 'removes the old directory when a post slug changes' do
     post_record = publish_post
     post_record.update!(slug: 'hello-again')

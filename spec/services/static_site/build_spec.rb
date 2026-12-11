@@ -66,7 +66,8 @@ RSpec.describe V7CMS::StaticSite do
       writer.write('posts/old-slug/index.html', 'stale')
       writer.write('pages/deleted/index.html', 'stale')
       writer.write('pages/a/b/index.html', 'stale')
-      writer.write('css/theme.css', 'not ours')
+      FileUtils.mkdir_p(File.join(described_class.root, 'css'))
+      File.write(File.join(described_class.root, 'css/theme.css'), 'not ours')
 
       result = described_class.build_all
 

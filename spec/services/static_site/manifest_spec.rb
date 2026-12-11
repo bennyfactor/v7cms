@@ -14,6 +14,17 @@ RSpec.describe V7CMS::StaticSite::Manifest do
       expect(described_class.file_for('/feed/rss')).to be_nil
       expect(described_class.file_for('/about')).to be_nil
     end
+
+    it 'returns nil for paths Apache would not serve from a built file' do
+      %w[/posts/.. /posts/.htaccess /posts/a.b /posts/a/ /pages/a/ /pages/A /pages/a//b /pages/..].each do |path|
+        expect(described_class.file_for(path)).to be_nil, "expected nil for #{path}"
+      end
+    end
+
+    it 'returns nil for post paths with query or fragment characters' do
+      expect(described_class.file_for('/posts/a?b')).to be_nil
+      expect(described_class.file_for('/posts/a#b')).to be_nil
+    end
   end
 
   describe '.paths' do
@@ -26,6 +37,13 @@ RSpec.describe V7CMS::StaticSite::Manifest do
       V7CMS::Page.create!(title: 'Blog', slug: 'blog', content: 'x', page_type: 'blog_list').publish!
 
       expect(described_class.paths).to contain_exactly('/posts/live', '/pages/parent', '/pages/parent/child')
+    end
+
+    it 'leaves out paths that cannot be built' do
+      V7CMS::Post.create!(title: 'Dots', slug: 'a.b', content: 'x').publish!
+      V7CMS::Post.create!(title: 'Fine', slug: 'fine', content: 'x').publish!
+
+      expect(described_class.paths).to eq(['/posts/fine'])
     end
   end
 end

@@ -73,6 +73,24 @@ RSpec.describe V7CMS::StaticSite::Writer do
         .to raise_error(described_class::UnsafePath)
     end
 
+    it 'refuses to write outside the directories the builder owns' do
+      expect { described_class.write('index.html', 'x') }.to raise_error(described_class::UnsafePath)
+      expect { described_class.write('css/x.css', 'x') }.to raise_error(described_class::UnsafePath)
+      expect(File.exist?(File.join(root, 'index.html'))).to be(false)
+    end
+
+    it 'refuses to delete outside the directories the builder owns' do
+      File.write(File.join(root, 'index.html'), 'keep')
+
+      expect { described_class.delete('index.html') }.to raise_error(described_class::UnsafePath)
+      expect(File.exist?(File.join(root, 'index.html'))).to be(true)
+    end
+
+    it 'refuses a path that only looks like it is inside an owned directory' do
+      expect { described_class.write('posts/../index.html', 'x') }.to raise_error(described_class::UnsafePath)
+      expect { described_class.write('postscript/index.html', 'x') }.to raise_error(described_class::UnsafePath)
+    end
+
     it 'refuses an absolute path' do
       expect { described_class.write('/etc/hosts', 'x') }
         .to raise_error(described_class::UnsafePath)

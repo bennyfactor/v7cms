@@ -5,21 +5,29 @@ module V7CMS
     # The list of public outputs that are built as files. Later roadmap
     # sections add the home page, list pages, feeds, sitemap and 404 here.
     module Manifest
-      OWNED_GLOBS = ['posts/**/index.html', 'pages/**/index.html'].freeze
+      # The only top-level directories under public/ the builder writes to or
+      # removes from.
+      OWNED_DIRS = %w[posts pages].freeze
+      OWNED_GLOBS = OWNED_DIRS.map { |dir| "#{dir}/**/index.html" }.freeze
+
+      # These mirror the rewrite rules in templates/htaccess.template. Apache
+      # serves nothing else from posts/ and pages/, so nothing else is built.
+      POST_PATH = %r{\A/posts/([^/.?#]+)\z}
+      PAGE_PATH = %r{\A/pages/([a-z0-9-]+(?:/[a-z0-9-]+)*)\z}
 
       module_function
 
       def file_for(path)
         case path
-        when %r{\A/posts/([^/]+)\z}
+        when POST_PATH
           "posts/#{Regexp.last_match(1)}/index.html"
-        when %r{\A/pages/(.+)\z}
+        when PAGE_PATH
           "pages/#{Regexp.last_match(1)}/index.html"
         end
       end
 
       def paths
-        post_paths + page_paths
+        (post_paths + page_paths).select { |path| file_for(path) }
       end
 
       def post_paths
