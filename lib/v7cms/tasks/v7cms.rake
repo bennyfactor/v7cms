@@ -285,19 +285,34 @@ namespace :v7cms do
     end
   end
 
-  desc 'Build every static file and remove files that no longer belong to the site'
-  task :build do
+  # Shared by v7cms:build and v7cms:regenerate. Returns true when every path
+  # built. Loads .env first, whatever RACK_ENV is: lib/v7cms.rb skips it in
+  # production, and a build would then bake empty keys into every page.
+  static_build = lambda do
+    begin
+      require 'dotenv'
+      Dotenv.load
+    rescue LoadError
+      nil
+    end
     require 'v7cms'
 
     puts 'Building static site...'
     result = V7CMS::StaticSite.build_all
     puts "  #{result[:built].size} built, #{result[:removed].size} removed, #{result[:failed].size} failed"
     result[:failed].each { |path| puts "  FAILED: #{path}" }
-    abort 'Static build finished with failures' if result[:failed].any?
+    result[:failed].empty?
   end
 
-  desc 'Alias for v7cms:build'
-  task regenerate: :build
+  desc 'Build every static file and remove files that no longer belong to the site (exits 1 if any path fails)'
+  task :build do
+    abort 'Static build finished with failures' unless static_build.call
+  end
+
+  desc 'Same build as v7cms:build, but reports failures and exits 0 so deploy chains keep going'
+  task :regenerate do
+    puts 'WARNING: static build had failures; those pages are served dynamically until fixed' unless static_build.call
+  end
 
   desc 'Copy migrations from gem to project (use FORCE=true to overwrite changed migrations)'
   task :install_migrations do
