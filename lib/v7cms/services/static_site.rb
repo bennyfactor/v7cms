@@ -34,26 +34,30 @@ module V7CMS
       end
 
       # Builds every manifest path, then removes owned files that belong to no
-      # path. Only files that existed when the build started are candidates,
-      # and a candidate is kept when it is listed by a manifest read fresh just
-      # before pruning (so a post published during the build survives) or when
-      # its mtime is at or after the build start (so a replacement written by
-      # anyone during the build survives). Not guaranteed: a publish that lands
-      # between the fresh manifest read and the delete of its stale file can
-      # still lose the file, and a clock step or a coarse filesystem mtime can
-      # misjudge a write made within the same timestamp tick as the start. A
-      # page unpublished during a full build is cleaned up by its own change
-      # event. Failures of a single path or file are recorded in the result;
-      # errors reading the manifest or the directory propagate (the queue's
-      # flush rescues them, the rake task shows them).
+      # path. Only files that existed when the build started are candidates.
+      # A candidate is deleted only when both hold: a manifest read fresh just
+      # before pruning does not list it (so a post published during the build
+      # survives), and its file identity (inode, mtime and size) is still the
+      # one recorded at the start (so a file replaced by anyone during the
+      # build survives). Every write goes to a temporary file that is renamed
+      # into place, so a rewritten file always has a new inode; no clock is
+      # compared. Not guaranteed: a publish or rewrite that lands between the
+      # identity check and the delete of its file can still lose the file, and
+      # a publish that lands between the fresh manifest read and the delete
+      # likewise. A page unpublished during a full build is cleaned up by its
+      # own change event. Failures of a single path or file are recorded in
+      # the result; errors reading the manifest or the directory propagate
+      # (the queue's flush rescues them, the rake task shows them).
       def build_all
         V7CMS::Setting.clear_cache!
-        started_at = Time.now
-        existing = owned_files
+        snapshot = owned_files.to_h { |relative| [relative, identity(relative)] }
         result = build(Manifest.paths)
         expected = Manifest.paths.filter_map { |path| Manifest.file_for(path) }.to_set
-        existing.each do |relative|
-          prune(relative, result) unless expected.include?(relative) || rewritten_since?(relative, started_at)
+        snapshot.each do |relative, before|
+          next if expected.include?(relative)
+
+          now = identity(relative)
+          prune(relative, result) if now && now == before
         end
         result
       end
@@ -160,10 +164,12 @@ module V7CMS
         result[:failed] << relative
       end
 
-      def rewritten_since?(relative, started_at)
-        File.mtime(File.join(root, relative)) >= started_at
+      # What identifies a file's current contents; nil if it is gone.
+      def identity(relative)
+        stat = File.stat(File.join(root, relative))
+        [stat.ino, stat.mtime, stat.size]
       rescue Errno::ENOENT
-        true # already gone, nothing to prune
+        nil
       end
 
       def owned_files

@@ -133,8 +133,6 @@ RSpec.describe V7CMS::StaticSite do
     # A file left over from before the build started.
     def write_stale(relative)
       writer.write(relative, 'stale')
-      long_ago = Time.now - 60
-      File.utime(long_ago, long_ago, File.join(root, relative))
     end
 
     it 'builds every manifest path and prunes files that belong to nothing' do
@@ -229,9 +227,6 @@ RSpec.describe V7CMS::StaticSite do
           published = true
           late.publish!
           described_class.build(['/posts/late'])
-          # Leave the file looking old, so only the fresh manifest can save it.
-          long_ago = Time.now - 60
-          File.utime(long_ago, long_ago, File.join(root, 'posts/late/index.html'))
         end
         original.call(path)
       end
@@ -253,6 +248,20 @@ RSpec.describe V7CMS::StaticSite do
 
       expect(File.read(File.join(root, 'posts/rewritten/index.html'))).to eq('fresh')
       expect(result[:removed]).not_to include('posts/rewritten/index.html')
+    end
+
+    it 'keeps a stale file rewritten with identical content and size during the build' do
+      write_stale('posts/same/index.html')
+      V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: 'x').publish!
+      allow(renderer).to receive(:render).and_wrap_original do |original, path|
+        writer.write('posts/same/index.html', 'stale')
+        original.call(path)
+      end
+
+      result = described_class.build_all
+
+      expect(File.read(File.join(root, 'posts/same/index.html'))).to eq('stale')
+      expect(result[:removed]).not_to include('posts/same/index.html')
     end
 
     it 'still prunes a stale file nothing touched during the build' do
