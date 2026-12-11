@@ -57,6 +57,8 @@ module V7CMS
 
       # fresh: true is passed by the web app, where requests never nest, so a
       # depth left over from a request that died cannot block future builds.
+      # Use it only at the web edge: inside a deferring block it resets the
+      # outer depth and causes an early flush.
       def begin_request(fresh: false)
         state[:depth] = 0 if fresh
         state[:depth] += 1
@@ -78,23 +80,36 @@ module V7CMS
 
       # Builds what is queued (everything if any change was site-wide), clears
       # the queue, and returns the build result, or nil if nothing was queued.
+      # Does nothing while a build is already running on this thread, so a
+      # nested flush can neither take the queue nor clear the building flag.
+      # The queue cannot grow during a build, because changed ignores changes
+      # while building; nothing is dequeued behind a running build.
       def flush
+        return nil if state[:building]
+
         all = state[:all]
         paths = state[:paths].uniq
         state[:all] = false
         state[:paths] = []
         return nil unless all || paths.any?
 
-        state[:building] = true
-        all ? build_all : build(paths)
-      rescue StandardError => e
-        logger.error("Static build failed: #{e.class}: #{e.message}")
-        nil
-      ensure
-        state[:building] = false
+        run_build(all, paths)
       end
 
       private
+
+      # Only the invocation that sets the flag resets it.
+      def run_build(all, paths)
+        state[:building] = true
+        begin
+          all ? build_all : build(paths)
+        rescue StandardError => e
+          logger.error("Static build failed: #{e.class}: #{e.message}")
+          nil
+        ensure
+          state[:building] = false
+        end
+      end
 
       def state
         Thread.current[:v7cms_static_site] ||= { depth: 0, all: false, paths: [], building: false }
