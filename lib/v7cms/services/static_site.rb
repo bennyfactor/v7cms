@@ -26,16 +26,17 @@ module V7CMS
         result
       end
 
+      # Builds every manifest path, then removes owned files that belong to no
+      # path. Only files that existed when the build started are considered for
+      # removal. Remaining limitation: a page published during a full build
+      # keeps its file (it is never pruned), and a page unpublished during a
+      # full build is cleaned up by its own change event. Never raises.
       def build_all
+        existing = owned_files
         paths = Manifest.paths
         result = build(paths)
-        expected = paths.filter_map { |path| Manifest.file_for(path) }
-        owned_files.each do |relative|
-          next if expected.include?(relative)
-
-          Writer.delete(relative)
-          result[:removed] << relative
-        end
+        expected = paths.filter_map { |path| Manifest.file_for(path) }.to_set
+        existing.each { |relative| prune(relative, result) unless expected.include?(relative) }
         result
       end
 
@@ -60,10 +61,16 @@ module V7CMS
         result[:failed] << path
       end
 
+      def prune(relative, result)
+        Writer.delete(relative)
+        result[:removed] << relative
+      rescue StandardError => e
+        logger.error("Static prune failed for #{relative}: #{e.class}: #{e.message}")
+        result[:failed] << relative
+      end
+
       def owned_files
-        Manifest::OWNED_GLOBS.flat_map do |glob|
-          Dir.glob(File.join(root, glob)).map { |file| file.delete_prefix("#{root}/") }
-        end
+        Manifest::OWNED_GLOBS.flat_map { |glob| Dir.glob(glob, base: root) }
       end
     end
   end
