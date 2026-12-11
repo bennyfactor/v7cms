@@ -314,9 +314,7 @@ module V7CMS
         end
       else
         # Serve published version content
-        @title = published_version.title
-        @post_content = process_form_shortcodes(published_version.content.to_s)
-        @description = published_version.content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
+        prepare_post_view(published_version)
       end
 
       @settings = V7CMS::Setting.instance
@@ -855,6 +853,7 @@ module V7CMS
         slug = $1
         @post = V7CMS::Post.published.find_by(slug: slug) || V7CMS::Post.published.first
         if @post
+          prepare_post_view(@post.published_version)
           @title = "Theme Preview - #{@post.title}"
           erb :post
         else
@@ -867,6 +866,7 @@ module V7CMS
         slug = $1
         @page = V7CMS::Page.published.find_by(slug: slug) || V7CMS::Page.published.first
         if @page
+          prepare_page_view(@page)
           @title = "Theme Preview - #{@page.title}"
           erb :page
         else
@@ -2797,6 +2797,14 @@ module V7CMS
       @page_content = process_form_shortcodes(raw_content)
       @title = @page_title
       @description = raw_content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
+    end
+
+    # Sets the view variables for a public post from its published version,
+    # so draft edits are not shown to visitors.
+    def prepare_post_view(version)
+      @title = version.title
+      @post_content = process_form_shortcodes(version.content.to_s)
+      @description = version.content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
     end
 
     def resolve_page(slug_path)
