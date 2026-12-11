@@ -946,4 +946,51 @@ RSpec.describe 'Pages API', type: :request do
       end
     end
   end
+
+  describe 'listing child pages' do
+    def version_queries(&)
+      count = 0
+      counter = lambda do |_name, _start, _finish, _id, payload|
+        count += 1 if payload[:sql].include?('content_versions') && payload[:name] != 'SCHEMA'
+      end
+      ActiveSupport::Notifications.subscribed(counter, 'sql.active_record', &)
+      count
+    end
+
+    def parent_with_children(slug, count)
+      parent = V7CMS::Page.create!(title: "Parent #{slug}", slug: slug, content: 'x').tap(&:publish!)
+      Array.new(count) do |i|
+        V7CMS::Page.create!(title: "Child #{slug}#{i}", slug: "#{slug}-c#{i}", content: 'x', parent: parent).publish!
+      end
+      parent
+    end
+
+    it 'loads child and ancestor versions in a number of queries that does not grow with the children' do
+      few = parent_with_children('few', 2)
+      many = parent_with_children('many', 5)
+      get "/pages/#{few.full_slug_path}" # warm up caches that are not under test
+
+      queries_few = version_queries { get "/pages/#{few.full_slug_path}" }
+      queries_many = version_queries { get "/pages/#{many.full_slug_path}" }
+
+      expect(last_response.body).to include('Child many4')
+      expect(queries_many).to eq(queries_few)
+    end
+
+    it 'does not query versions per ancestor in the breadcrumb' do
+      chain = lambda do |prefix, depth|
+        Array.new(depth).each_with_index.reduce(nil) do |parent, (_, i)|
+          V7CMS::Page.create!(title: "#{prefix} #{i}", slug: "#{prefix}-#{i}", content: 'x', parent: parent).tap(&:publish!)
+        end
+      end
+      shallow = chain.call('shallow', 2)
+      deep = chain.call('deep', 5)
+
+      queries_shallow = version_queries { get "/pages/#{shallow.full_slug_path}" }
+      queries_deep = version_queries { get "/pages/#{deep.full_slug_path}" }
+
+      expect(last_response.body).to include('deep 3')
+      expect(queries_deep).to eq(queries_shallow)
+    end
+  end
 end

@@ -62,7 +62,7 @@ module V7CMS
         scope = scope.joins(:tags).where(tags: { id: content_filter_tag_id }).distinct if content_filter_tag_id.present?
         scope.limit(items_limit)
       else # 'children' is default
-        children.published.ordered.limit(items_limit)
+        published_children.limit(items_limit)
       end
     end
 
@@ -116,7 +116,7 @@ module V7CMS
       return [] if ancestor_ids.empty?
 
       # Load all ancestors in one query and maintain hierarchical order
-      ancestors_hash = V7CMS::Page.where(id: ancestor_ids).index_by(&:id)
+      ancestors_hash = V7CMS::Page.where(id: ancestor_ids).includes(:published_version).index_by(&:id)
       ancestor_ids.map { |aid| ancestors_hash[aid] }.compact
     end
 
@@ -132,6 +132,12 @@ module V7CMS
     # Get breadcrumb trail as array of pages from root to self
     def breadcrumb_trail
       ancestors + [self]
+    end
+
+    # Published children in display order, with their published versions
+    # loaded so listing them (public_title) does not query once per child.
+    def published_children
+      children.published.ordered.includes(:published_version)
     end
 
     # Check if this page has children
