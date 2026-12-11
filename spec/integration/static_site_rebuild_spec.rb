@@ -76,7 +76,7 @@ RSpec.describe 'Static files follow the data', type: :request do
     expect(File.exist?(file('posts/third/index.html'))).to be(true)
   end
 
-  it 'leaves the files alone and forgets the slugs when the transaction rolls back' do
+  it 'leaves the files alone when the transaction rolls back' do
     post_record = publish_post
 
     ActiveRecord::Base.transaction do
@@ -87,7 +87,39 @@ RSpec.describe 'Static files follow the data', type: :request do
 
     expect(File.exist?(file('posts/hello/index.html'))).to be(true)
     expect(File.exist?(file('posts/third/index.html'))).to be(false)
-    expect(post_record.static_stale_slugs).to be_empty
+  end
+
+  it 'still removes the first old slug when a nested savepoint rename rolls back' do
+    post_record = publish_post
+
+    ActiveRecord::Base.transaction do
+      post_record.update!(slug: 'second')
+      ActiveRecord::Base.transaction(requires_new: true) do
+        post_record.update!(slug: 'third')
+        raise ActiveRecord::Rollback
+      end
+    end
+
+    expect(post_record.reload.slug).to eq('second')
+    expect(File.exist?(file('posts/hello/index.html'))).to be(false)
+    expect(File.exist?(file('posts/second/index.html'))).to be(true)
+    expect(File.exist?(file('posts/third/index.html'))).to be(false)
+  end
+
+  it 'keeps the old file after a full rollback and builds it right on a later unrelated save' do
+    post_record = publish_post
+
+    ActiveRecord::Base.transaction do
+      post_record.update!(slug: 'second')
+      raise ActiveRecord::Rollback
+    end
+    expect(File.exist?(file('posts/hello/index.html'))).to be(true)
+
+    post_record.reload.update!(title: 'Retitled')
+
+    get '/posts/hello'
+    expect(File.read(file('posts/hello/index.html'))).to eq(last_response.body)
+    expect(File.exist?(file('posts/second/index.html'))).to be(false)
   end
 
   it 'removes the file when a post is destroyed' do
