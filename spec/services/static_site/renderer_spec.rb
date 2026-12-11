@@ -56,4 +56,30 @@ RSpec.describe V7CMS::StaticSite::Renderer do
     expect(seen['rack.session']).to eq({})
     expect(seen).not_to have_key('HTTP_COOKIE')
   end
+
+  describe 'path encoding' do
+    def path_info_seen_for(path)
+      seen = nil
+      allow(V7CMS::Application).to receive(:new!).and_wrap_original do |original, *args|
+        app = original.call(*args)
+        allow(app).to receive(:call).and_wrap_original do |call, env|
+          seen = env['PATH_INFO']
+          call.call(env)
+        end
+        app
+      end
+      described_class.render(path)
+      seen
+    end
+
+    it 'leaves a multi-segment page path unchanged' do
+      expect(path_info_seen_for('/pages/a/b')).to eq('/pages/a/b')
+    end
+
+    it 'percent-encodes each segment outside the unreserved set and keeps the separators' do
+      expect(path_info_seen_for('/posts/café')).to eq('/posts/caf%C3%A9')
+      expect(path_info_seen_for('/posts/a[b]')).to eq('/posts/a%5Bb%5D')
+      expect(path_info_seen_for('/posts/a_b-c~d')).to eq('/posts/a_b-c~d')
+    end
+  end
 end

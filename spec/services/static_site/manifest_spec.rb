@@ -31,6 +31,7 @@ RSpec.describe V7CMS::StaticSite::Manifest do
     expect(described_class.file_for('/posts/%61')).to be_nil
     expect(described_class.file_for('/posts/a b')).to be_nil
     expect(described_class.file_for("/posts/a\tb")).to be_nil
+    expect(described_class.file_for('/posts/a\\b')).to be_nil
   end
 
   describe '.paths' do

@@ -21,6 +21,23 @@ RSpec.describe V7CMS::StaticSite do
       expect(File.read(File.join(root, 'posts/hello/index.html'))).to eq(last_response.body)
     end
 
+    %w[café a[b]].each do |slug|
+      it "builds the post with the slug #{slug} at its own directory, with its own content" do
+        V7CMS::Post.create!(title: 'Other', slug: 'other', content: '<p>Other body</p>').publish!
+        V7CMS::Post.create!(title: 'Mine', slug: slug, content: '<p>Mine body</p>').publish!
+        FileUtils.rm_rf(File.join(root, 'posts'))
+
+        result = described_class.build(["/posts/#{slug}"])
+        get "/posts/#{ERB::Util.url_encode(slug)}"
+
+        expect(result).to eq(built: ["/posts/#{slug}"], removed: [], failed: [])
+        built = File.read(File.join(root, "posts/#{slug}/index.html"))
+        expect(built).to include('Mine body')
+        expect(built).not_to include('Other body')
+        expect(last_response.body).to eq(built)
+      end
+    end
+
     it 'removes the file when the path no longer renders' do
       V7CMS::StaticSite::Writer.write('posts/gone/index.html', 'stale')
 
