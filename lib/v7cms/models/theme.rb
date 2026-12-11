@@ -35,7 +35,7 @@ module V7CMS
 
     # Callbacks
     after_commit :regenerate_theme_css
-    after_commit :regenerate_all_static_files
+    include V7CMS::StaticSiteTracked
 
     # Reset to default values using ThemeConfig
     def reset_to_defaults!
@@ -48,14 +48,6 @@ module V7CMS
     def regenerate_theme_css
       require_relative '../services/theme_generator'
       ThemeGenerator.generate_and_write(self)
-    end
-
-    def regenerate_all_static_files
-      require_relative '../services/post_renderer'
-      require_relative '../services/page_renderer'
-
-      V7CMS::Post.published.find_each { |post| PostRenderer.write_static_file(post) }
-      V7CMS::Page.published.find_each { |page| PageRenderer.write_static_file(page) }
     end
   end
 end

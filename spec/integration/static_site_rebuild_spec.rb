@@ -1,0 +1,137 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+
+RSpec.describe 'Static files follow the data', type: :request do
+  let(:root) { V7CMS::StaticSite.root }
+
+  def app
+    CMS
+  end
+
+  def file(relative)
+    File.join(root, relative)
+  end
+
+  def publish_post(slug: 'hello', title: 'Hello')
+    V7CMS::Post.create!(title: title, slug: slug, content: '<p>Body</p>').tap(&:publish!)
+  end
+
+  def publish_page(attrs)
+    V7CMS::Page.create!({ content: '<p>Body</p>' }.merge(attrs)).tap(&:publish!)
+  end
+
+  it 'builds a post when it is published and removes it when unpublished' do
+    post_record = publish_post
+    expect(File.read(file('posts/hello/index.html'))).to include('Body')
+
+    post_record.unpublish!
+    expect(File.exist?(file('posts/hello/index.html'))).to be(false)
+  end
+
+  it 'removes the old directory when a post slug changes' do
+    post_record = publish_post
+    post_record.update!(slug: 'hello-again')
+    post_record.publish!
+
+    expect(File.exist?(file('posts/hello/index.html'))).to be(false)
+    expect(File.exist?(file('posts/hello-again/index.html'))).to be(true)
+  end
+
+  it 'removes every old directory when a post slug changes twice in one request' do
+    post_record = publish_post
+
+    V7CMS::StaticSite.deferring do
+      post_record.update!(slug: 'second')
+      post_record.update!(slug: 'third')
+      post_record.publish!
+    end
+
+    expect(File.exist?(file('posts/hello/index.html'))).to be(false)
+    expect(File.exist?(file('posts/second/index.html'))).to be(false)
+    expect(File.exist?(file('posts/third/index.html'))).to be(true)
+  end
+
+  it 'removes the file when a post is destroyed' do
+    post_record = publish_post
+    post_record.destroy!
+
+    expect(File.exist?(file('posts/hello/index.html'))).to be(false)
+  end
+
+  it 'rebuilds every file when a setting changes' do
+    publish_post
+    publish_page(title: 'About', slug: 'about')
+
+    V7CMS::Setting.instance.update!(footer_text: 'Brand new footer')
+
+    expect(File.read(file('posts/hello/index.html'))).to include('Brand new footer')
+    expect(File.read(file('pages/about/index.html'))).to include('Brand new footer')
+  end
+
+  it 'rebuilds the parent when a child page is published' do
+    parent = publish_page(title: 'Parent', slug: 'parent')
+    publish_page(title: 'Newborn child', slug: 'child', parent: parent)
+
+    expect(File.read(file('pages/parent/index.html'))).to include('Newborn child')
+  end
+
+  it 'moves descendants when a parent slug changes' do
+    parent = publish_page(title: 'Parent', slug: 'parent')
+    publish_page(title: 'Child', slug: 'child', parent: parent)
+
+    parent.update!(slug: 'moved')
+    parent.publish!
+
+    expect(File.exist?(file('pages/parent/child/index.html'))).to be(false)
+    expect(File.exist?(file('pages/moved/child/index.html'))).to be(true)
+  end
+
+  it 'rebuilds pages that embed a form when the form changes' do
+    form = V7CMS::Form.create!(name: 'Contact', slug: 'contact', published: true)
+    publish_page(title: 'Reach us', slug: 'reach', content: '[form:contact]')
+    expect(File.read(file('pages/reach/index.html'))).to include('data-form-slug="contact"')
+
+    form.update!(published: false)
+
+    expect(File.read(file('pages/reach/index.html'))).not_to include('data-form-slug="contact"')
+  end
+
+  it 'never leaves a file for a layout-template page' do
+    publish_post
+    publish_page(title: 'Blog', slug: 'blog', page_type: 'blog_list')
+
+    expect(File.exist?(file('pages/blog/index.html'))).to be(false)
+  end
+
+  it 'does not publish draft edits' do
+    post_record = publish_post
+    post_record.update!(content: '<p>Secret draft</p>')
+
+    expect(File.read(file('posts/hello/index.html'))).not_to include('Secret draft')
+  end
+
+  context 'with a menu reorder request' do
+    let(:user) { V7CMS::User.create!(email: 'test@example.com', name: 'Test', provider: 'google_oauth2', uid: '12345', admin: true) }
+    let(:menu) { V7CMS::Menu.create!(name: 'Main', location: 'header') }
+    let(:items) do
+      %w[One Two Three].map { |label| menu.menu_items.create!(label: label, link_type: 'custom', url: '/x') }
+    end
+
+    before do
+      publish_post
+      items
+      env 'rack.session', { user_id: user.id }
+    end
+
+    it 'rebuilds once for a menu reorder request' do
+      expect(V7CMS::StaticSite).to receive(:build_all).once.and_call_original
+
+      put "/api/menus/#{menu.id}/reorder",
+          { items: items.each_with_index.map { |item, i| { id: item.id, position: 3 - i, parent_id: nil } } }.to_json,
+          { 'CONTENT_TYPE' => 'application/json', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest' }
+
+      expect(last_response.status).to eq(200)
+    end
+  end
+end

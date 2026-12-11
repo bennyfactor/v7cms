@@ -6,7 +6,6 @@ RSpec.describe 'Theme Routes' do
   # Mock callbacks to prevent actual file generation during tests
   before do
     allow_any_instance_of(Theme).to receive(:regenerate_theme_css)
-    allow_any_instance_of(Theme).to receive(:regenerate_all_static_files)
   end
 
   describe 'GET /api/theme' do

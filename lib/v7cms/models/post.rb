@@ -1,6 +1,7 @@
 module V7CMS
   class Post < ActiveRecord::Base
     include V7CMS::Versionable
+    include V7CMS::StaticSiteTracked
 
     STATUSES = %w[draft ready published].freeze
 
@@ -16,11 +17,6 @@ module V7CMS
 
     before_validation :generate_slug, on: :create
     before_save :flip_to_draft_on_content_change, if: :should_flip_to_draft?
-
-    # Static file generation callbacks
-    after_commit :generate_static_file, if: :should_generate_static_file?
-    after_commit :remove_static_file, if: :should_remove_static_file?
-    after_destroy :remove_static_file
 
     scope :published, -> { where.not(published_version_id: nil) }
     scope :recent, -> { order(created_at: :desc) }
@@ -63,22 +59,6 @@ module V7CMS
         .gsub(/-+/, '-')           # Replace multiple hyphens with single hyphen
         .strip                     # Remove leading/trailing whitespace
         .gsub(/^-|-$/, '')        # Remove leading/trailing hyphens
-    end
-
-    def should_generate_static_file?
-      published_version_id.present? && !destroyed?
-    end
-
-    def should_remove_static_file?
-      !destroyed? && saved_change_to_published_version_id? && published_version_id.nil?
-    end
-
-    def generate_static_file
-      PostRenderer.write_static_file(self)
-    end
-
-    def remove_static_file
-      PostRenderer.delete_static_file(self)
     end
 
     def version_metadata

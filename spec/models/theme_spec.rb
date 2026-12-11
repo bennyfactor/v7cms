@@ -4,7 +4,6 @@ RSpec.describe Theme, type: :model do
   # Mock callbacks to prevent actual file generation during tests
   before do
     allow_any_instance_of(Theme).to receive(:regenerate_theme_css)
-    allow_any_instance_of(Theme).to receive(:regenerate_all_static_files)
   end
 
   describe '.instance' do
@@ -375,9 +374,9 @@ RSpec.describe Theme, type: :model do
       theme.update!(primary_color: '#ff0000')
     end
 
-    it 'calls regenerate_all_static_files after commit' do
+    it 'reports the change to the static site builder after commit' do
       theme = Theme.instance
-      expect(theme).to receive(:regenerate_all_static_files)
+      expect(V7CMS::StaticSite).to receive(:changed).with(theme)
       theme.update!(primary_color: '#ff0000')
     end
   end

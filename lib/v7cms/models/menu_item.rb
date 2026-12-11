@@ -9,18 +9,7 @@ module V7CMS
 
     belongs_to :linkable, polymorphic: true, optional: true
 
-    thread_mattr_accessor :skip_regeneration
-
-    def self.suppress_regeneration?
-      skip_regeneration == true
-    end
-
-    def self.suppress_regeneration
-      self.skip_regeneration = true
-      yield
-    ensure
-      self.skip_regeneration = false
-    end
+    include V7CMS::StaticSiteTracked
 
     LINK_TYPES = %w[page post custom].freeze
     TARGETS = %w[_blank].freeze
@@ -39,7 +28,6 @@ module V7CMS
     validate :valid_css_classes
 
     before_validation :normalize_css_class
-    after_commit :trigger_static_regeneration, unless: -> { self.class.suppress_regeneration? }
 
     def href
       case link_type
@@ -124,12 +112,6 @@ module V7CMS
 
       invalid = css_class.split(/\s+/).grep_v(/\A[a-zA-Z_-][a-zA-Z0-9_-]*\z/)
       errors.add(:css_class, "contains invalid class name '#{invalid.first}'") if invalid.any?
-    end
-
-    def trigger_static_regeneration
-      return if destroyed_by_association
-
-      menu&.regenerate_all_static_files
     end
   end
 end

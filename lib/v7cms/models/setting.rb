@@ -107,6 +107,7 @@ module V7CMS
 
     # Callbacks
     after_save :clear_instance_cache
+    include V7CMS::StaticSiteTracked
 
     # Singleton instance method with caching
     def self.instance

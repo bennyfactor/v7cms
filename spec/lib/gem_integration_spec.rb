@@ -79,14 +79,6 @@ RSpec.describe 'V7CMS Gem Integration' do
       expect(V7CMS::HtaccessGenerator).to be_a(Class)
     end
 
-    it 'provides PageRenderer' do
-      expect(V7CMS::PageRenderer).to be_a(Class)
-    end
-
-    it 'provides PostRenderer' do
-      expect(V7CMS::PostRenderer).to be_a(Class)
-    end
-
     it 'provides ThemeGenerator' do
       expect(V7CMS::ThemeGenerator).to be_a(Class)
     end
@@ -129,8 +121,6 @@ RSpec.describe 'V7CMS Gem Integration' do
       expect(FeedGenerator).to eq(V7CMS::FeedGenerator)
       expect(GravatarService).to eq(V7CMS::GravatarService)
       expect(HtaccessGenerator).to eq(V7CMS::HtaccessGenerator)
-      expect(PageRenderer).to eq(V7CMS::PageRenderer)
-      expect(PostRenderer).to eq(V7CMS::PostRenderer)
       expect(ThemeGenerator).to eq(V7CMS::ThemeGenerator)
     end
 

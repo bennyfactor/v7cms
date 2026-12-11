@@ -201,6 +201,11 @@ module V7CMS
       end
     end
 
+    # Collect static rebuilds triggered during this request and run them once
+    # at the end. Requests made by the builder itself are left alone.
+    before { V7CMS::StaticSite.begin_request(fresh: true) unless env['v7cms.static_build'] }
+    after  { V7CMS::StaticSite.end_request unless env['v7cms.static_build'] }
+
     # Handle vanity URL redirects (for non-Apache deployments like Docker/Rack)
     # Apache handles these via .htaccess, but we need Sinatra fallback for Rack/Puma
     before do
@@ -1927,21 +1932,18 @@ module V7CMS
       items = data['items'] || []
 
       begin
-        V7CMS::MenuItem.suppress_regeneration do
-          ActiveRecord::Base.transaction do
-            items.each do |item_data|
-              item = menu.menu_items.find_by(id: item_data['id'])
-              next unless item
+        ActiveRecord::Base.transaction do
+          items.each do |item_data|
+            item = menu.menu_items.find_by(id: item_data['id'])
+            next unless item
 
-              item.update!(position: item_data['position'], parent_id: item_data['parent_id'])
-            end
+            item.update!(position: item_data['position'], parent_id: item_data['parent_id'])
           end
         end
       rescue ActiveRecord::RecordInvalid => e
         halt 422, json({ errors: [e.message] })
       end
 
-      menu.regenerate_all_static_files
       json({ success: true, menu: menu_json(menu, include_items: true) })
     end
 

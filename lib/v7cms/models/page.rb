@@ -1,6 +1,7 @@
 module V7CMS
   class Page < ActiveRecord::Base
     include V7CMS::Versionable
+    include V7CMS::StaticSiteTracked
 
     STATUSES = %w[draft ready published].freeze
 
@@ -36,12 +37,6 @@ module V7CMS
     before_save :flip_to_draft_on_content_change, if: :should_flip_to_draft?
     before_save :compute_full_slug_path
     after_save :cascade_full_slug_path, if: -> { saved_change_to_slug? || saved_change_to_parent_id? }
-
-    # Static file generation callbacks
-    after_commit :cleanup_old_static_file, if: :should_cleanup_old_static_file?
-    after_commit :generate_static_file, if: :should_generate_static_file?
-    after_commit :remove_static_file, if: :should_remove_static_file?
-    after_destroy :remove_static_file
 
     # Scopes
     scope :published, -> { where.not(published_version_id: nil) }
@@ -177,32 +172,6 @@ module V7CMS
       end
     end
 
-    def should_cleanup_old_static_file?
-      !destroyed? && published_version_id.present? &&
-        previous_changes.key?('full_slug_path') && previous_changes['full_slug_path'].first.present?
-    end
-
-    def cleanup_old_static_file
-      old_path = previous_changes['full_slug_path'].first
-      PageRenderer.delete_static_file_at(old_path)
-    end
-
-    def should_generate_static_file?
-      published_version_id.present? && !destroyed?
-    end
-
-    def should_remove_static_file?
-      !destroyed? && saved_change_to_published_version_id? && published_version_id.nil?
-    end
-
-    def generate_static_file
-      PageRenderer.write_static_file(self)
-    end
-
-    def remove_static_file
-      PageRenderer.delete_static_file(self)
-    end
-
     def version_metadata
       {
         slug: slug,
@@ -237,14 +206,8 @@ module V7CMS
 
     def cascade_full_slug_path(parent_path = full_slug_path)
       self.class.where(parent_id: id).find_each do |child|
-        old_path = child.full_slug_path
         new_path = "#{parent_path}/#{child.slug}"
         child.update_columns(full_slug_path: new_path)
-        # Regenerate static files for published descendants since update_columns skips callbacks
-        if child.published_version_id.present?
-          PageRenderer.delete_static_file_at(old_path) if old_path.present?
-          PageRenderer.write_static_file(child)
-        end
         child.send(:cascade_full_slug_path, new_path)
       end
     end

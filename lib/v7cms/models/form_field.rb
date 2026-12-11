@@ -2,6 +2,8 @@
 
 module V7CMS
   class FormField < ActiveRecord::Base
+    include V7CMS::StaticSiteTracked
+
     FIELD_TYPES = %w[text email textarea select checkbox number tel url radio hidden].freeze
 
     belongs_to :form, class_name: 'V7CMS::Form', optional: false

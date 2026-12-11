@@ -2,6 +2,8 @@
 
 module V7CMS
   class Form < ActiveRecord::Base
+    include V7CMS::StaticSiteTracked
+
     has_many :form_fields, -> { order(:position) }, class_name: 'V7CMS::FormField', dependent: :destroy
     has_many :form_submissions, class_name: 'V7CMS::FormSubmission', dependent: :destroy
 

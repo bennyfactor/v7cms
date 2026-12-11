@@ -147,18 +147,11 @@ RSpec.describe Post, type: :model do
   end
 
   describe 'static file generation' do
-    let(:static_file_path) { File.join(PostRenderer::STATIC_DIR, 'test-post', 'index.html') }
+    let(:static_file_path) { File.join(V7CMS::StaticSite.root, 'posts', 'test-post', 'index.html') }
 
     before do
-      # Clean up any generated files from previous tests
-      FileUtils.rm_rf(PostRenderer::STATIC_DIR) if Dir.exist?(PostRenderer::STATIC_DIR)
       # Ensure settings exist
       Setting.instance
-    end
-
-    after do
-      # Clean up any generated files
-      FileUtils.rm_rf(PostRenderer::STATIC_DIR) if Dir.exist?(PostRenderer::STATIC_DIR)
     end
 
     it 'generates static file when post is published' do

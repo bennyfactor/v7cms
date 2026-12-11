@@ -34,8 +34,6 @@ FormSubmission = V7CMS::FormSubmission
 FeedGenerator = V7CMS::FeedGenerator
 GravatarService = V7CMS::GravatarService
 HtaccessGenerator = V7CMS::HtaccessGenerator
-PageRenderer = V7CMS::PageRenderer
-PostRenderer = V7CMS::PostRenderer
 ThemeGenerator = V7CMS::ThemeGenerator
 
 # Expose helper for backward compatibility
