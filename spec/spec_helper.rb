@@ -30,6 +30,7 @@ ENV['GITHUB_CLIENT_ID'] ||= 'test-github-client-id'
 # Load the gem (which loads all models, helpers, services, and the application)
 # This provides both V7CMS:: namespaced classes and backward-compatible aliases
 require_relative '../app/cms'
+require_relative 'support/static_site'
 
 RSpec.configure do |config|
   config.include Rack::Test::Methods
