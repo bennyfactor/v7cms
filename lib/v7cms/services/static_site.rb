@@ -79,3 +79,4 @@ end
 require_relative 'static_site/writer'
 require_relative 'static_site/renderer'
 require_relative 'static_site/manifest'
+require_relative 'static_site/change_map'
