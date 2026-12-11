@@ -11,6 +11,7 @@ RSpec.configure do |config|
       begin
         example.run
       ensure
+        Thread.current[:v7cms_static_site] = nil
         V7CMS::StaticSite.root = previous
       end
     end

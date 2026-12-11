@@ -40,7 +40,65 @@ module V7CMS
         result
       end
 
+      # Called from model commit hooks. See ChangeMap for what gets rebuilt.
+      def changed(record)
+        return if state[:building]
+
+        paths = ChangeMap.paths_for(record)
+        if paths == :all
+          state[:all] = true
+        else
+          state[:paths].concat(paths)
+        end
+        flush if state[:depth].zero?
+      rescue StandardError => e
+        logger.error("Static change tracking failed for #{record.class}: #{e.class}: #{e.message}")
+      end
+
+      # fresh: true is passed by the web app, where requests never nest, so a
+      # depth left over from a request that died cannot block future builds.
+      def begin_request(fresh: false)
+        state[:depth] = 0 if fresh
+        state[:depth] += 1
+      end
+
+      def end_request
+        state[:depth] -= 1 if state[:depth].positive?
+        flush if state[:depth].zero?
+      end
+
+      # Queues changes made inside the block and builds once at the end, so a
+      # request that commits many records rebuilds the site a single time.
+      def deferring
+        begin_request
+        yield
+      ensure
+        end_request
+      end
+
+      # Builds what is queued (everything if any change was site-wide), clears
+      # the queue, and returns the build result, or nil if nothing was queued.
+      def flush
+        all = state[:all]
+        paths = state[:paths].uniq
+        state[:all] = false
+        state[:paths] = []
+        return nil unless all || paths.any?
+
+        state[:building] = true
+        all ? build_all : build(paths)
+      rescue StandardError => e
+        logger.error("Static build failed: #{e.class}: #{e.message}")
+        nil
+      ensure
+        state[:building] = false
+      end
+
       private
+
+      def state
+        Thread.current[:v7cms_static_site] ||= { depth: 0, all: false, paths: [], building: false }
+      end
 
       def build_one(path, result)
         relative = Manifest.file_for(path)
