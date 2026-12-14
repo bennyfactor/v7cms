@@ -1384,9 +1384,7 @@ module V7CMS
 
     # GET /api/posts/:id/comments - List approved comments for a post (public)
     get '/api/posts/:id/comments' do
-      post = V7CMS::Post.find_by(id: params[:id])
-      # Only published posts have a public comment list (drafts answer 404, as /posts/:slug does).
-      halt 404, json({ error: 'Post not found' }) unless post&.published_version
+      post = find_published_post_or_halt(params[:id])
 
       limit = [params[:limit].to_i, 1].max
       limit = [limit, 100].min # Cap at 100
@@ -1410,8 +1408,7 @@ module V7CMS
 
     # POST /api/posts/:id/comments - Submit a new comment (public, requires reCAPTCHA)
     post '/api/posts/:id/comments' do
-      post_record = V7CMS::Post.find_by(id: params[:id])
-      halt 404, json({ error: 'Post not found' }) unless post_record
+      post_record = find_published_post_or_halt(params[:id])
 
       # Check if comments are allowed
       halt 403, json({ error: 'Comments are closed for this post' }) unless post_record.comments_allowed?
@@ -2562,6 +2559,14 @@ module V7CMS
     end
 
     # Comment serialization helper
+    # Only published posts have public comments (the list and the form), as
+    # /posts/:slug answers 404 for drafts.
+    def find_published_post_or_halt(id)
+      post = V7CMS::Post.find_by(id: id)
+      halt 404, json({ error: 'Post not found' }) unless post&.published_version
+      post
+    end
+
     def comment_json(comment)
       {
         id: comment.id,
