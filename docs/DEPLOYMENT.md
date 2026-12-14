@@ -82,6 +82,8 @@ See the [README.md OAuth Configuration section](../README.md#oauth-configuration
 
 **Note:** v7cms supports both standard reCAPTCHA v3 and reCAPTCHA Enterprise. If your Google account has been migrated to Enterprise, see the [reCAPTCHA Setup section in the Installation Guide](INSTALLATION.md#recaptcha-setup) for Enterprise-specific configuration.
 
+**Rebuild after changing keys:** the reCAPTCHA site key is written into the pre-built pages, so after changing `RECAPTCHA_SITE_KEY` (or the enterprise variables) run `bundle exec rake v7cms:build`. A deploy that runs the build already does this.
+
 ---
 
 ## Docker Deployment

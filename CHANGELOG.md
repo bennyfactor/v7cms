@@ -5,6 +5,24 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-13
+
+### Fixed
+- The comment count and "Load More" on posts: the script read the total from the wrong place in the API response, so the count never showed and only the first 20 comments could be seen
+- The comment form on a site with no reCAPTCHA key: the Google script is no longer loaded and the form submits without a token. Embedded forms treat a blank key the same way
+- Titles, descriptions, keywords, the author name and the feed link titles containing quotes or angle brackets broke the page head; they are now escaped, as are a page's hero image URL and alt text
+- A post or page with no text of its own (for example only an image) printed an empty meta description; it now uses the site's meta description
+- The "comments are closed" notice could be hidden by the timer of an earlier message
+
+### Changed
+- Posts with comments make one fewer request to the app on load: whether comments are open is decided when the page is built, and the post template now shares the comments block used by the layouts
+
+### Notes
+- The reCAPTCHA site key is written into built files, so after changing `RECAPTCHA_SITE_KEY` (or the enterprise variables) run `bundle exec rake v7cms:build`. A deploy already does this
+- Visitors with no session cookie can still post comments and submit embedded forms; this is now covered by a spec that runs the production `Rack::Protection` middleware. Cross-origin submissions are rejected
+
+---
+
 ## [0.4.0] - 2026-12-11
 
 ### Changed
