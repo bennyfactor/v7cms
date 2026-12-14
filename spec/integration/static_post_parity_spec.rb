@@ -25,8 +25,8 @@ RSpec.describe 'Static post comments parity', type: :request do
       expect(source).to include('Spam protection is still loading. Please try again in a moment.')
     end
 
-    it 'hides the form heading by id when comments close' do
-      expect(source).to include("getElementById('comment-form-heading')")
+    it 'replaces the form with the closed notice by id when comments close' do
+      expect(source).to include("'comments-closed-message'")
     end
 
     it 'handles a 403 from the comment POST as closed comments' do

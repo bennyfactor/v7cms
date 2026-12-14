@@ -1,9 +1,12 @@
-<% if @post.comments_allowed? %>
-<% recaptcha_key = ENV['RECAPTCHA_SITE_KEY'].to_s.strip %>
+<% comments_open = @post.comments_allowed? %>
+<% if comments_open || @post.comments.approved.exists? %>
+<%# Comments closed: existing approved comments stay visible, but no form, no reCAPTCHA key or script. %>
+<% recaptcha_key = comments_open ? ENV['RECAPTCHA_SITE_KEY'].to_s.strip : '' %>
 <!-- Comments Section -->
 <div class="max-w-3xl mx-auto mt-12 px-4">
   <h2 class="text-2xl font-bold mb-6">Comments (<span id="comment-count">0</span>)</h2>
 
+  <% if comments_open %>
   <!-- Comment Form -->
   <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-8">
     <h3 id="comment-form-heading" class="text-lg font-semibold mb-4">Leave a Comment</h3>
@@ -40,6 +43,10 @@
       </button>
     </form>
   </div>
+
+  <% else %>
+  <div id="comments-closed-message" class="p-3 rounded-lg text-sm bg-red-100 text-red-800 border border-red-200 mb-8">Comments are closed for this post.</div>
+  <% end %>
 
   <!-- Comments List -->
   <div id="comments-list" class="space-y-6"></div>

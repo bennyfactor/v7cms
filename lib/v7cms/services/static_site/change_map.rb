@@ -16,8 +16,18 @@ module V7CMS
       def paths_for(record)
         return :all if SITE_WIDE.include?(record.class.name)
         return post_paths(record) if record.is_a?(V7CMS::Post)
+        return comment_paths(record) if record.is_a?(V7CMS::Comment)
 
         []
+      end
+
+      # A comment shows only on its own post's page, never in menus or lists, so
+      # it never triggers a full rebuild. Paths the builder cannot write (an
+      # unbuildable slug) are dropped.
+      def comment_paths(comment)
+        return [] unless comment.post
+
+        ["/posts/#{comment.post.slug}"].select { |path| Manifest.file_for(path) }
       end
 
       def post_paths(post)
