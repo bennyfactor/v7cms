@@ -128,10 +128,18 @@ RSpec.describe 'Static page parity', type: :request do
   end
 
   describe 'description fallback' do
-    it 'prints an empty description, not the site description, for a post with no text' do
+    it 'uses the site description for a post with no text' do
+      V7CMS::Setting.instance.update!(meta_description: 'About "this" site')
       publish_post(content: '<img src="/a.png">')
 
-      expect(doc('posts/hello/index.html').at('meta[name=description]')['content']).to eq('')
+      expect(doc('posts/hello/index.html').at('meta[name=description]')['content']).to eq('About "this" site')
+    end
+
+    it 'uses the site description for a page with only whitespace and tags' do
+      V7CMS::Setting.instance.update!(meta_description: 'About "this" site')
+      publish_page(content: "<p> </p>\n")
+
+      expect(doc('pages/about/index.html').at('meta[name=description]')['content']).to eq('About "this" site')
     end
 
     it 'cuts the description from the content at 151 characters' do
