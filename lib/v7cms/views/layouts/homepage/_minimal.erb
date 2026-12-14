@@ -30,7 +30,7 @@
 
           <!-- Post Date -->
           <time datetime="<%= item.created_at.iso8601 %>" class="block text-sm text-gray-500 mb-3 tracking-wide uppercase">
-            <%= item.created_at.strftime(@settings.date_format || '%B %d, %Y') %>
+            <%= h(item.created_at.strftime(@settings.date_format || '%B %d, %Y')) %>
           </time>
 
           <!-- Post Title -->
@@ -44,11 +44,11 @@
           <div class="text-lg md:text-xl text-gray-700 leading-relaxed mb-8 space-y-4">
             <%
               # Generate a longer excerpt from content
-              plain_text = item.content.gsub(/<[^>]*>/, ' ').gsub(/\s+/, ' ').strip
+              plain_text = plain_text_excerpt(item.content, 100_000)
               excerpt_length = 400
               excerpt = plain_text.length > excerpt_length ? plain_text[0...excerpt_length].gsub(/\s\w+\s*$/, '...') : plain_text
             %>
-            <p><%= excerpt %></p>
+            <p><%= h(excerpt) %></p>
           </div>
 
           <!-- Continue Reading Link -->

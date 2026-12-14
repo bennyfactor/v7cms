@@ -74,11 +74,11 @@
               </h3>
 
               <div class="text-sm text-gray-500 dark:text-gray-400 mb-4">
-                <%= item.created_at.strftime(@settings.date_format || '%B %d, %Y') %>
+                <%= h(item.created_at.strftime(@settings.date_format || '%B %d, %Y')) %>
               </div>
 
               <div class="prose dark:prose-invert prose-sm max-w-none mb-4 line-clamp-3">
-                <%= item.content.to_s.gsub(/<[^>]*>/, '')[0..150] %>...
+                <%= h(plain_text_excerpt(item.content, 151)) %>...
               </div>
 
               <a href="/<%= item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= h(item.slug) %>" class="inline-flex items-center text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 font-medium transition-colors">

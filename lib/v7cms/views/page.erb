@@ -9,7 +9,7 @@
                         <% if index > 0 %>
                             <span class="mx-2">/</span>
                         <% end %>
-                        <a href="/<%= parent.full_slug_path %>" class="text-blue-600 hover:text-blue-800 transition">
+                        <a href="/<%= h(parent.full_slug_path) %>" class="text-blue-600 hover:text-blue-800 transition">
                             <%= h(parent.public_title) %>
                         </a>
                     </li>
@@ -30,11 +30,11 @@
             <h1 class="text-4xl font-bold text-gray-900 mb-4"><%= h(@page_title) %></h1>
             <div class="flex items-center text-gray-600 text-sm">
                 <time datetime="<%= @page.created_at.iso8601 %>">
-                    Published on <%= @page.created_at.strftime(@settings.date_format) %>
+                    Published on <%= h(@page.created_at.strftime(@settings.date_format)) %>
                 </time>
                 <% if @page.public_updated_at != @page.created_at %>
                     <span class="mx-2">•</span>
-                    <span>Updated <%= @page.public_updated_at.strftime(@settings.date_format) %></span>
+                    <span>Updated <%= h(@page.public_updated_at.strftime(@settings.date_format)) %></span>
                 <% end %>
             </div>
         </header>
@@ -49,7 +49,7 @@
             <ul class="space-y-2">
                 <% @page.published_children.each do |child| %>
                     <li>
-                        <a href="/<%= child.full_slug_path %>" class="text-blue-600 hover:text-blue-800 font-semibold transition">
+                        <a href="/<%= h(child.full_slug_path) %>" class="text-blue-600 hover:text-blue-800 font-semibold transition">
                             <%= h(child.public_title) %>
                         </a>
                     </li>
@@ -60,7 +60,7 @@
 
         <footer class="mt-12 pt-6 border-t">
             <% if @page.parent %>
-                <a href="/<%= @page.parent.full_slug_path %>" class="text-blue-600 hover:text-blue-800 font-semibold transition">
+                <a href="/<%= h(@page.parent.full_slug_path) %>" class="text-blue-600 hover:text-blue-800 font-semibold transition">
                     ← Back to <%= h(@page.parent.public_title) %>
                 </a>
             <% else %>

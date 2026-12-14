@@ -9,7 +9,7 @@
     <header class="mb-12">
         <h1 class="text-3xl font-light text-gray-900 mb-3"><%= h(@title) %></h1>
         <time datetime="<%= @post.created_at.iso8601 %>" class="text-sm text-gray-500">
-            <%= @post.created_at.strftime(@settings.date_format) %>
+            <%= h(@post.created_at.strftime(@settings.date_format)) %>
         </time>
     </header>
 

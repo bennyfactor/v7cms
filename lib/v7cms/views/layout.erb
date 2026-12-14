@@ -123,7 +123,7 @@
                 <% if @settings.show_copyright_year %>
                 &copy; <span data-current-year><%= Time.now.year %></span>
                 <% end %>
-                <%= @settings.footer_text %>
+                <%= h(@settings.footer_text) %>
             </p>
         </div>
     </footer>

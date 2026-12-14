@@ -40,13 +40,13 @@
 
             <!-- Post Date -->
             <time class="text-sm text-gray-500 block mb-4" datetime="<%= item.created_at.iso8601 %>">
-              <%= item.created_at.strftime(@settings.date_format) %>
+              <%= h(item.created_at.strftime(@settings.date_format)) %>
             </time>
 
             <!-- Post Excerpt -->
             <% if item.content %>
               <div class="text-gray-600 mb-4 line-clamp-3">
-                <%= item.content.gsub(/<\/?[^>]*>/, "").strip.slice(0, 150) %>...
+                <%= h(plain_text_excerpt(item.content, 150)) %>...
               </div>
             <% end %>
 
