@@ -148,4 +148,33 @@ RSpec.describe 'Static page parity', type: :request do
       expect(doc('pages/about/index.html').at('meta[name=description]')['content']).to eq('a' * 151)
     end
   end
+
+  describe 'description from decoded text' do
+    let(:entity_content) { '<p>Fish&nbsp;and chips &hellip; it&rsquo;s good</p>' }
+
+    it 'decodes named entities in a post' do
+      publish_post(content: entity_content)
+
+      expect(doc('posts/hello/index.html').at('meta[name=description]')['content']).to eq('Fish and chips … it’s good')
+    end
+
+    it 'decodes named entities in a page' do
+      publish_page(content: entity_content)
+
+      expect(doc('pages/about/index.html').at('meta[name=description]')['content']).to eq('Fish and chips … it’s good')
+    end
+
+    it 'treats a non-breaking space as blank and uses the site description' do
+      V7CMS::Setting.instance.update!(meta_description: 'About this site')
+      publish_page(content: '<p>&nbsp;</p>')
+
+      expect(doc('pages/about/index.html').at('meta[name=description]')['content']).to eq('About this site')
+    end
+
+    it 'does not cut an entity in half' do
+      publish_page(content: "<p>#{'a' * 148}&amp;bbbb</p>")
+
+      expect(doc('pages/about/index.html').at('meta[name=description]')['content']).to eq("#{'a' * 148}&bb")
+    end
+  end
 end

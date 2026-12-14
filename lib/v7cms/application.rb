@@ -3,6 +3,7 @@
 require 'sinatra/base'
 require 'sinatra/activerecord'
 require 'json'
+require 'nokogiri'
 require 'securerandom'
 require 'omniauth'
 require 'omniauth-google-oauth2'
@@ -308,7 +309,7 @@ module V7CMS
           @preview_mode = true
           @title = @post.title
           @post_content, @embedded_forms = expand_form_shortcodes(@post.content.to_s)
-          @description = @post.content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
+          @description = plain_text_excerpt(@post.content)
         else
           status 404
           @title = '404 - Page Not Found'
@@ -2788,6 +2789,17 @@ module V7CMS
       candidates.lazy.map { |c| rows.find { |r| r.short_path == c } }.find(&:itself)
     end
 
+    # Plain text for a meta description: form shortcodes removed, tags
+    # dropped, entities decoded, whitespace (including non-breaking spaces)
+    # collapsed, then cut to length characters. Cutting after decoding means
+    # an entity is never split. The layout escapes the result when printing.
+    def plain_text_excerpt(html, length = 151)
+      text = html.to_s.gsub(/\[form:[a-z0-9-]+\]/, '')
+      return '' if text.strip.empty?
+
+      Nokogiri::HTML.fragment(text).text.gsub(/[[:space:]]+/, ' ').strip[0, length]
+    end
+
     # Sets the view variables for a public page from its published version:
     # title, content and description come from the published snapshot, so
     # draft edits to them are not shown to visitors. Not versioned, and so
@@ -2798,7 +2810,7 @@ module V7CMS
       @page_title = version ? version.title : page.title
       @page_content, @embedded_forms = expand_form_shortcodes(raw_content)
       @title = @page_title
-      @description = raw_content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
+      @description = plain_text_excerpt(raw_content)
     end
 
     # Sets the view variables for a public post from its published version,
@@ -2806,7 +2818,7 @@ module V7CMS
     def prepare_post_view(version)
       @title = version.title
       @post_content, @embedded_forms = expand_form_shortcodes(version.content.to_s)
-      @description = version.content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
+      @description = plain_text_excerpt(version.content)
     end
 
     def resolve_page(slug_path)

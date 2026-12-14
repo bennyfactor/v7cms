@@ -56,7 +56,7 @@
     </style>
 
     <% if @description.to_s.strip != "" %>
-    <meta name="description" content="<%= h(CGI.unescapeHTML(@description.to_s)) %>">
+    <meta name="description" content="<%= h(@description) %>">
     <% else %>
     <meta name="description" content="<%= h(@settings.meta_description) %>">
     <% end %>
