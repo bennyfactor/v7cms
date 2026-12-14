@@ -19,8 +19,7 @@ RSpec.describe 'Titles printed by the home page, layout-template pages and the f
     V7CMS::Post.create!(title: title, slug: 'hello', content: '<p>Body</p>').tap(&:publish!)
   end
 
-  # The magazine layout answers 500 today (strip_tags is not defined), so it cannot be rendered here.
-  (V7CMS::Page::LAYOUT_PAGE_TYPES - %w[magazine]).each do |layout|
+  V7CMS::Page::LAYOUT_PAGE_TYPES.each do |layout|
     context "with the #{layout} layout" do
       before { publish_post }
 
@@ -42,6 +41,30 @@ RSpec.describe 'Titles printed by the home page, layout-template pages and the f
 
         expect(title_shown_as_text?('/pages/list')).to be(true)
       end
+    end
+  end
+
+  describe 'the magazine layout with enough posts for every section' do
+    before do
+      V7CMS::Setting.instance.update!(layout_homepage: 'magazine')
+      4.times do |n|
+        V7CMS::Post.create!(title: "Post #{n}", slug: "post-#{n}", content: '<p>Fish &amp; chips are <b>good</b></p>').publish!
+      end
+    end
+
+    it 'renders the home page' do
+      get '/'
+
+      expect(last_response.status).to eq(200)
+    end
+
+    it 'shows each excerpt as plain text' do
+      get '/'
+      excerpts = Nokogiri::HTML(last_response.body).css('p.text-gray-600').select { |p| p.text.include?('chips') }
+
+      expect(excerpts.map { |p| p.text.strip }.uniq).to eq(['Fish & chips are good'])
+      expect(excerpts.size).to eq(4)
+      expect(excerpts.flat_map { |p| p.css('b').to_a }).to be_empty
     end
   end
 
