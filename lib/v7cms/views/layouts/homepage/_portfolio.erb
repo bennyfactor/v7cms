@@ -2,11 +2,11 @@
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
   <!-- Welcome Header -->
   <div class="text-center mb-12">
-    <h1 class="text-4xl font-bold text-gray-900 mb-4"><%= @page&.title || @settings.welcome_title %></h1>
+    <h1 class="text-4xl font-bold text-gray-900 mb-4"><%= h(@page&.title || @settings.welcome_title) %></h1>
     <% if @page&.content.present? %>
     <div class="text-xl text-gray-600 max-w-3xl mx-auto"><%= @page.content %></div>
     <% elsif @settings.welcome_subtitle.present? %>
-    <p class="text-xl text-gray-600 max-w-3xl mx-auto"><%= @settings.welcome_subtitle %></p>
+    <p class="text-xl text-gray-600 max-w-3xl mx-auto"><%= h(@settings.welcome_subtitle) %></p>
     <% end %>
   </div>
 
@@ -24,12 +24,12 @@
   <% else %>
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
       <% items.each do |item| %>
-        <a href="/<%= item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= item.slug %>" class="group block relative overflow-hidden rounded-lg shadow-lg hover:shadow-2xl transition-shadow duration-300">
+        <a href="/<%= item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= h(item.slug) %>" class="group block relative overflow-hidden rounded-lg shadow-lg hover:shadow-2xl transition-shadow duration-300">
           <!-- Image Container with Aspect Ratio -->
           <div class="relative aspect-video bg-gradient-to-br from-blue-400 via-purple-500 to-pink-500 overflow-hidden">
             <% if item.respond_to?(:hero_image_url) && item.hero_image_url.present? %>
-            <img src="<%= item.hero_image_url %>"
-                 alt="<%= item.title %>"
+            <img src="<%= h(item.hero_image_url) %>"
+                 alt="<%= h(item.title) %>"
                  class="absolute inset-0 w-full h-full object-cover group-hover:scale-110 transition-transform duration-500">
             <% else %>
             <!-- Placeholder gradient background (would be replaced with actual images when implemented) -->
@@ -42,7 +42,7 @@
             <!-- Content Overlay -->
             <div class="absolute inset-0 p-6 flex flex-col justify-end">
               <h2 class="text-2xl font-bold !text-white mb-2 group-hover:translate-y-0 translate-y-1 transition-transform duration-300">
-                <%= item.title %>
+                <%= h(item.title) %>
               </h2>
 
               <!-- Excerpt or Date - visible on hover -->
