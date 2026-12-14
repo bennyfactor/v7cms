@@ -18,7 +18,11 @@ RSpec.describe 'Static post comments parity', type: :request do
     end
 
     it 'only asks reCAPTCHA for a token when it is configured and ready to execute' do
-      expect(source).to include("typeof recaptchaObj?.execute === 'function'")
+      expect(source).to include("typeof recaptchaObj?.execute !== 'function'")
+    end
+
+    it 'tells the visitor to retry instead of sending a request the server would refuse' do
+      expect(source).to include('Spam protection is still loading. Please try again in a moment.')
     end
 
     it 'hides the form heading by id when comments close' do
@@ -27,6 +31,14 @@ RSpec.describe 'Static post comments parity', type: :request do
 
     it 'handles a 403 from the comment POST as closed comments' do
       expect(source).to include('response.status === 403', 'Comments are closed for this post.')
+    end
+  end
+
+  describe 'forms.js source' do
+    let(:source) { File.read(File.expand_path('../../lib/v7cms/public/js/forms.js', __dir__)) }
+
+    it 'tells the visitor to retry instead of sending a request the server would refuse' do
+      expect(source).to include('Spam protection is still loading. Please try again in a moment.')
     end
   end
 
