@@ -59,8 +59,8 @@ All authenticated endpoints require an active session (via OAuth login).
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/api/posts/:id/comments` | No | List approved comments for a post |
-| `POST` | `/api/posts/:id/comments` | No | Submit comment (requires reCAPTCHA) |
+| `GET` | `/api/posts/:id/comments` | No | List approved comments for a published post (404 otherwise) |
+| `POST` | `/api/posts/:id/comments` | No | Submit comment to a published post (requires reCAPTCHA) |
 | `GET` | `/api/comments` | Yes | List all comments with filters (`?status=pending\|approved\|spam`) |
 | `GET` | `/api/comments/pending_count` | No | Count of pending comments |
 | `PUT` | `/api/comments/:id/approve` | Yes | Approve comment |

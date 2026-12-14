@@ -124,7 +124,7 @@ Models include `V7CMS::StaticSiteTracked` and report each committed change (Comm
 | Setting, Theme, Menu, MenuItem, Form, FormField, Page | Everything |
 | Post | The post itself, plus its old URL when the slug changed (the old file is removed) |
 | Post that a menu links to | Everything |
-| Comment, only when it becomes or stops being publicly listed (approved and not spam), or a listed comment is created or destroyed | The comment's post. A new unapproved comment rebuilds nothing |
+| Comment, only when it becomes or stops being publicly listed (approved and not spam), or a listed comment is created, destroyed or moved to another post | The comment's post, and the previous post after a move. A new unapproved comment rebuilds nothing |
 
 Layout-template pages (`blog_list`, `portfolio`, and so on) are not built; they are always served dynamically because they list other content.
 
