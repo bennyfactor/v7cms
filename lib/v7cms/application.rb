@@ -87,9 +87,11 @@ module V7CMS
       yield ::File.join(views, "#{name}.erb")
     end
 
-    # CSRF protection (disabled in test)
-    # Disable AuthenticityToken entirely - using session-based auth instead
-    use Rack::Protection, except: [:session_hijacking, :remote_token, :authenticity_token] unless ENV['RACK_ENV'] == 'test'
+    # Rack::Protection middleware with its default set minus these three, which
+    # need a session or token. Skipped in test; Sinatra's own built-in
+    # protection (`set :protection`) applies separately in every environment.
+    PROTECTION_OPTIONS = { except: [:session_hijacking, :remote_token, :authenticity_token] }.freeze
+    use Rack::Protection, **PROTECTION_OPTIONS unless ENV['RACK_ENV'] == 'test'
 
     # Rate limiting (disabled in test to avoid test pollution)
     unless ENV['RACK_ENV'] == 'test'
