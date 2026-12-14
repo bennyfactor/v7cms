@@ -70,5 +70,5 @@
   const RECAPTCHA_SITE_KEY = <%= recaptcha_key.to_json %>;
   const RECAPTCHA_ENTERPRISE = <%= recaptcha_enterprise ? 'true' : 'false' %>;
 </script>
-<script src="/js/comments.js"></script>
+<script src="/js/comments.js?v=<%= V7CMS::VERSION %>"></script>
 <% end %>

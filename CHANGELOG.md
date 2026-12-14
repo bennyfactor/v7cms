@@ -15,9 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The "comments are closed" notice could be hidden by the timer of an earlier message
 
 ### Changed
+- The comment and form scripts are requested as `/js/comments.js?v=<version>` and `/js/forms.js?v=<version>`, so a browser fetches the new copy after an upgrade
 - Posts with comments make one fewer request to the app on load: whether comments are open is decided when the page is built, and the post template now shares the comments block used by the layouts
 
 ### Notes
+- After upgrading the gem run `bundle exec rake v7cms:assets` and then `bundle exec rake v7cms:build`. `v7cms:assets` re-links `public/js`, `public/css` and `public/admin` to the new gem version; Apache serves `/js/comments.js` and `/js/forms.js` from those links, so without it the site keeps serving the previous version's scripts and the comment fixes in this release do not reach visitors
 - The reCAPTCHA site key is written into built files, so after changing `RECAPTCHA_SITE_KEY` (or the enterprise variables) run `bundle exec rake v7cms:build`. A deploy already does this
 - Visitors with no session cookie can still post comments and submit embedded forms; this is now covered by a spec that runs the production `Rack::Protection` middleware. Cross-origin submissions are rejected
 

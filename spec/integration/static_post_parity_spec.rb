@@ -51,7 +51,7 @@ RSpec.describe 'Static post comments parity', type: :request do
         post_record = publish_post
 
         expect(built).to include(
-          'id="comment-form"', "POST_ID = #{post_record.id}", '<script src="/js/comments.js"></script>',
+          'id="comment-form"', "POST_ID = #{post_record.id}", "<script src=\"/js/comments.js?v=#{V7CMS::VERSION}\"></script>",
           'https://www.google.com/recaptcha/api.js?render=abc', 'RECAPTCHA_SITE_KEY = "abc"',
           'RECAPTCHA_ENTERPRISE = false'
         )

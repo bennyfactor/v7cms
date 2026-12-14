@@ -3,7 +3,7 @@
 require_relative '../spec_helper'
 
 RSpec.describe 'Forms embedded in pages and posts', type: :request do
-  let(:forms_script) { '<script src="/js/forms.js"></script>' }
+  let(:forms_script) { "<script src=\"/js/forms.js?v=#{V7CMS::VERSION}\"></script>" }
   let(:recaptcha_api) { 'https://www.google.com/recaptcha/api.js?render=site-key-1' }
 
   def app
@@ -170,6 +170,15 @@ RSpec.describe 'Forms embedded in pages and posts', type: :request do
       get '/posts/hello'
 
       expect(last_response.body).to include(forms_script, recaptcha_api)
+    end
+  end
+
+  describe 'the versioned script URL' do
+    it 'is served by the comments script route, which ignores the query string' do
+      get "/js/comments.js?v=#{V7CMS::VERSION}"
+
+      expect(last_response.status).to eq(200)
+      expect(last_response.body).to eq(File.read(File.join(V7CMS.gem_root, 'lib', 'v7cms', 'public', 'js', 'comments.js')))
     end
   end
 

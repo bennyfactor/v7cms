@@ -125,6 +125,7 @@ docker exec v7cms bundle exec rake db:migrate
 4. **Build static files:**
 
 ```bash
+docker exec v7cms bundle exec rake v7cms:assets
 docker exec v7cms bundle exec rake v7cms:build
 ```
 
@@ -161,6 +162,7 @@ Deploy:
 ```bash
 docker-compose -f docker-compose.prod.yml up -d
 docker-compose -f docker-compose.prod.yml exec web bundle exec rake db:migrate
+docker-compose -f docker-compose.prod.yml exec web bundle exec rake v7cms:assets
 docker-compose -f docker-compose.prod.yml exec web bundle exec rake v7cms:build
 ```
 
@@ -240,6 +242,7 @@ RACK_ENV=production bundle exec rake db:migrate
 #### 7. Build Static Files
 
 ```bash
+RACK_ENV=production bundle exec rake v7cms:assets
 RACK_ENV=production bundle exec rake v7cms:build
 ```
 
@@ -731,11 +734,17 @@ cd ~/yourdomain.com
 git pull origin main
 bundle install --deployment
 RACK_ENV=production bundle exec rake db:migrate
-# Regenerate .htaccess so template changes in the new gem version take effect
+# Re-link the gem's scripts and styles into public/ (see below), then regenerate
+# .htaccess so template changes in the new gem version take effect
+RACK_ENV=production bundle exec rake v7cms:assets
 RACK_ENV=production bundle exec rake v7cms:htaccess
+# Rebuild the static pages so they load the new scripts
+RACK_ENV=production bundle exec rake v7cms:build
 # Touch index.fcgi to restart FastCGI
 touch index.fcgi
 ```
+
+`v7cms:assets` symlinks each file of the gem's `js/` and `css/` directories into `public/js` and `public/css`, and the `admin` directory into `public/admin` (it copies instead when symlinks are not allowed). It replaces only links it manages and never touches your own files. Apache serves `/js/comments.js` and `/js/forms.js` straight from `public/js`, and those links point into the directory of the gem version that was installed when the task last ran. After upgrading the gem, run `bundle exec rake v7cms:assets` and then `bundle exec rake v7cms:build`. Without `v7cms:assets` the site keeps serving the previous version's scripts, so script fixes in the new version (such as the comment fixes in 0.4.1) do not reach visitors. The built pages request the scripts with `?v=<gem version>`, so browsers fetch the new copy once the links are updated.
 
 ### Monitoring Checklist
 
