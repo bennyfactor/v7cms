@@ -12,5 +12,14 @@ RSpec.describe 'Static post comments parity', type: :request do
       expect(source).to include('pagination.total')
       expect(source).not_to include('data.total')
     end
+
+    it 'does not ask the app whether comments are open before loading them' do
+      expect(source).not_to include('fetch(`/api/posts/${postId}`)')
+    end
+
+    it 'handles a 403 from the comment POST as closed comments' do
+      expect(source).to include('response.status === 403')
+      expect(source).to include('Comments are closed for this post.')
+    end
   end
 end
