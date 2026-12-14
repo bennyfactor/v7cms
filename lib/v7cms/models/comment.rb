@@ -14,7 +14,7 @@ module V7CMS
     after_save :note_public_visibility_change
     after_destroy :note_public_visibility_on_destroy
     after_commit :report_public_visibility_change
-    after_rollback :forget_public_visibility_change
+    after_rollback :forget_after_rollback
 
     # True when the public list (see the approved scope) shows this comment.
     def publicly_listed?
@@ -59,6 +59,15 @@ module V7CMS
       V7CMS::StaticSite.changed(self)
     ensure
       forget_public_visibility_change
+    end
+
+    # after_rollback also fires when a nested requires_new savepoint rolls
+    # back, and clearing then would drop what the committing part of the
+    # transaction recorded. While a joinable transaction is still open the
+    # state is kept: building is idempotent and follows the committed data, so
+    # the worst a leftover can cause is one redundant rebuild.
+    def forget_after_rollback
+      forget_public_visibility_change unless self.class.connection.current_transaction.joinable?
     end
 
     def forget_public_visibility_change

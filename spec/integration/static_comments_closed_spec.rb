@@ -149,6 +149,29 @@ RSpec.describe 'Comments on a built post when commenting is closed', type: :requ
       comment.update!(approved: true)
     end
 
+    it 'still adds the block when a later save in a nested savepoint rolls back' do
+      ActiveRecord::Base.transaction do
+        comment.update!(approved: true)
+        ActiveRecord::Base.transaction(requires_new: true) do
+          comment.update!(content: 'Changed')
+          raise ActiveRecord::Rollback
+        end
+      end
+
+      expect(built).to include('comments-list')
+    end
+
+    it 'reports nothing for a later unrelated edit after a transaction rolled back entirely' do
+      ActiveRecord::Base.transaction do
+        comment.update!(approved: true)
+        raise ActiveRecord::Rollback
+      end
+      allow(V7CMS::StaticSite).to receive(:changed).and_call_original
+      expect(V7CMS::StaticSite).not_to receive(:changed)
+
+      comment.update!(content: 'Edited')
+    end
+
     it 'does not rebuild for a new unapproved comment' do
       allow(V7CMS::StaticSite).to receive(:build).and_call_original
       expect(V7CMS::StaticSite).not_to receive(:build)
