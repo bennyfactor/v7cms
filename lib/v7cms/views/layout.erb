@@ -95,9 +95,9 @@
         <div class="max-w-4xl mx-auto px-4 <%= header_padding(header_style) %>">
             <div class="flex justify-between items-center">
                 <div>
-                    <a href="/" class="<%= header_title_size(header_style) %> font-bold text-gray-800 hover:text-blue-600 transition"><%= @settings.site_title %></a>
+                    <a href="/" class="<%= header_title_size(header_style) %> font-bold text-gray-800 hover:text-blue-600 transition"><%= h(@settings.site_title) %></a>
                     <% if @settings.site_tagline.present? && show_tagline?(header_style) %>
-                    <p class="text-sm text-gray-600 mt-1"><%= @settings.site_tagline %></p>
+                    <p class="text-sm text-gray-600 mt-1"><%= h(@settings.site_tagline) %></p>
                     <% end %>
                 </div>
                 <nav class="flex space-x-6 items-center" id="main-nav">
