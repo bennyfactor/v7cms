@@ -5,7 +5,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><%= @title ? "#{@title} - #{@settings.site_title}" : @settings.site_title %></title>
+    <title><%= h(@title ? "#{@title} - #{@settings.site_title}" : @settings.site_title) %></title>
     <!-- Compiled Tailwind CSS utilities -->
     <link rel="stylesheet" href="/css/output.css">
     <% if params[:theme_preview] %>
@@ -56,22 +56,22 @@
     </style>
 
     <% if @description %>
-    <meta name="description" content="<%= @description %>">
+    <meta name="description" content="<%= h(CGI.unescapeHTML(@description.to_s)) %>">
     <% else %>
-    <meta name="description" content="<%= @settings.meta_description %>">
+    <meta name="description" content="<%= h(@settings.meta_description) %>">
     <% end %>
 
     <% if @settings.meta_keywords.present? %>
-    <meta name="keywords" content="<%= @settings.meta_keywords %>">
+    <meta name="keywords" content="<%= h(@settings.meta_keywords) %>">
     <% end %>
 
     <% if @settings.site_author.present? %>
-    <meta name="author" content="<%= @settings.site_author %>">
+    <meta name="author" content="<%= h(@settings.site_author) %>">
     <% end %>
 
     <!-- RSS/Atom Feed Links -->
-    <link rel="alternate" type="application/rss+xml" title="<%= @settings.site_title %> RSS Feed" href="/feed/rss">
-    <link rel="alternate" type="application/atom+xml" title="<%= @settings.site_title %> Atom Feed" href="/feed/atom">
+    <link rel="alternate" type="application/rss+xml" title="<%= h(@settings.site_title) %> RSS Feed" href="/feed/rss">
+    <link rel="alternate" type="application/atom+xml" title="<%= h(@settings.site_title) %> Atom Feed" href="/feed/atom">
 
     <%= erb :'partials/_head_custom', layout: false %>
 </head>

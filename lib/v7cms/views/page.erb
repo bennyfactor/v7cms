@@ -20,8 +20,8 @@
 
         <% if @page.hero_image_url.present? %>
         <div class="mb-8">
-            <img src="<%= @page.hero_image_url %>"
-                 alt="<%= @page_title %>"
+            <img src="<%= h(@page.hero_image_url) %>"
+                 alt="<%= h(@page_title) %>"
                  class="w-full h-64 md:h-80 object-cover rounded-lg">
         </div>
         <% end %>
