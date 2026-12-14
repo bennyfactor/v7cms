@@ -25,9 +25,11 @@ module V7CMS
       # transaction (its own post, and any it left), never in menus or lists, so
       # it never triggers a full rebuild.
       # Paths the builder cannot write (an unbuildable slug) are dropped.
+      # The posts are read fresh: the comment's loaded post may carry a slug
+      # from before a rename.
       def comment_paths(comment)
-        posts = [comment.post, *V7CMS::Post.where(id: comment.static_stale_post_ids)].compact
-        posts.map { |post| "/posts/#{post.slug}" }.uniq.select { |path| Manifest.file_for(path) }
+        ids = [comment.post_id, *comment.static_stale_post_ids].compact.uniq
+        V7CMS::Post.where(id: ids).map { |post| "/posts/#{post.slug}" }.uniq.select { |path| Manifest.file_for(path) }
       end
 
       def post_paths(post)

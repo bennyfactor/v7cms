@@ -142,6 +142,17 @@ RSpec.describe 'Comments on a built post when commenting is closed', type: :requ
       expect(built).not_to include('comments-list')
     end
 
+    it 'rebuilds the post at its current address when the post was renamed after the comment loaded it' do
+      approve_and_check_block
+      comment.post
+      V7CMS::Post.find(post_record.id).update!(slug: 'renamed')
+
+      comment.destroy
+
+      renamed = File.read(File.join(V7CMS::StaticSite.root, 'posts/renamed/index.html'))
+      expect(renamed).not_to include('comments-list')
+    end
+
     it 'rebuilds only the comment\'s post' do
       allow(V7CMS::StaticSite).to receive(:build).and_call_original
       expect(V7CMS::StaticSite).to receive(:build).with(['/posts/hello']).and_call_original
