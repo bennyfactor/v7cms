@@ -21,8 +21,9 @@ module V7CMS
         []
       end
 
-      # A comment shows only on its own post's page (and, after a move, the page
-      # it left), never in menus or lists, so it never triggers a full rebuild.
+      # A comment shows only on the pages of posts it was listed on during the
+      # transaction (its own post, and any it left), never in menus or lists, so
+      # it never triggers a full rebuild.
       # Paths the builder cannot write (an unbuildable slug) are dropped.
       def comment_paths(comment)
         posts = [comment.post, *V7CMS::Post.where(id: comment.static_stale_post_ids)].compact

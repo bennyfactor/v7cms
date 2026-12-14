@@ -21,8 +21,8 @@ module V7CMS
       approved && !spam
     end
 
-    # Ids of posts this comment was listed on before a move, kept until the
-    # commit is reported so the change map can rebuild them too.
+    # Ids of posts this comment was listed on at any point since the last
+    # reported commit, kept so the change map can rebuild them too.
     def static_stale_post_ids
       (@static_stale_post_ids || []).uniq
     end
@@ -36,16 +36,18 @@ module V7CMS
     # The built page of a post depends on whether it has any publicly listed
     # comment. A new unapproved comment changes nothing there, so it is not
     # reported. The flag is set inside the transaction and reported on commit.
+    # Every post the comment was listed on, before or after any save, is
+    # remembered, so a closed post it left in an earlier save is rebuilt too.
     def note_public_visibility_change
       was_listed = approved_before_last_save == true && spam_before_last_save == false
       moved_while_listed = saved_change_to_post_id? && (was_listed || publicly_listed?)
       @public_visibility_changed = true if was_listed != publicly_listed? || moved_while_listed
-      remember_previous_post if moved_while_listed
+      remember_listed_post(post_id_before_last_save) if was_listed
+      remember_listed_post(post_id) if publicly_listed?
     end
 
-    def remember_previous_post
-      previous = post_id_before_last_save
-      (@static_stale_post_ids ||= []) << previous if previous
+    def remember_listed_post(id)
+      (@static_stale_post_ids ||= []) << id if id
     end
 
     def note_public_visibility_on_destroy

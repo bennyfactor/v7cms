@@ -220,6 +220,39 @@ RSpec.describe 'Comments on a built post when commenting is closed', type: :requ
       comment.update!(post: post_b)
     end
 
+    it 'shows no block on either post when a comment is un-approved and then moved in one transaction' do
+      comment = add_comment(post_a)
+      ActiveRecord::Base.transaction do
+        comment.update!(approved: false)
+        comment.update!(post: post_b)
+      end
+
+      expect(built).not_to include('comments-list')
+      expect(built_other).not_to include('comments-list')
+    end
+
+    it 'shows no block on either post when a comment is moved and then un-approved in one transaction' do
+      comment = add_comment(post_a)
+      ActiveRecord::Base.transaction do
+        comment.update!(post: post_b)
+        comment.update!(approved: false)
+      end
+
+      expect(built).not_to include('comments-list')
+      expect(built_other).not_to include('comments-list')
+    end
+
+    it 'shows the block only on the new post when a comment is approved and then moved in one transaction' do
+      comment = add_comment(post_a, approved: false)
+      ActiveRecord::Base.transaction do
+        comment.update!(approved: true)
+        comment.update!(post: post_b)
+      end
+
+      expect(built).not_to include('comments-list')
+      expect(built_other).to include('comments-list')
+    end
+
     it 'leaves both pages alone when the move is rolled back' do
       comment = add_comment(post_a)
       ActiveRecord::Base.transaction do
