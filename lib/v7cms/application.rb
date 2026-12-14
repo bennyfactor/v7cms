@@ -1385,7 +1385,8 @@ module V7CMS
     # GET /api/posts/:id/comments - List approved comments for a post (public)
     get '/api/posts/:id/comments' do
       post = V7CMS::Post.find_by(id: params[:id])
-      halt 404, json({ error: 'Post not found' }) unless post
+      # Only published posts have a public comment list (drafts answer 404, as /posts/:slug does).
+      halt 404, json({ error: 'Post not found' }) unless post&.published_version
 
       limit = [params[:limit].to_i, 1].max
       limit = [limit, 100].min # Cap at 100

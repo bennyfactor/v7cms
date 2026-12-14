@@ -116,6 +116,13 @@ RSpec.describe 'Comments API' do
       get "/api/posts/99999/comments"
       expect(last_response.status).to eq(404)
     end
+
+    it 'returns 404 for a post that is not published' do
+      test_post.unpublish!
+
+      get "/api/posts/#{test_post.id}/comments"
+      expect(last_response.status).to eq(404)
+    end
   end
 
   describe 'POST /api/posts/:id/comments' do
