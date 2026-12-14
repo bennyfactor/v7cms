@@ -210,6 +210,41 @@ RSpec.describe 'Comments on a built post when commenting is closed', type: :requ
     end
   end
 
+  describe 'approving through the admin route' do
+    let(:user) { V7CMS::User.create!(email: 'test@example.com', name: 'Test', provider: 'google_oauth2', uid: '12345', admin: true) }
+    let(:ajax) { { 'CONTENT_TYPE' => 'application/json', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest' } }
+    let!(:post_record) { publish_post(comments_enabled: false) }
+    let!(:comment) { add_comment(post_record, approved: false) }
+
+    def app
+      CMS
+    end
+
+    before { env 'rack.session', { user_id: user.id } }
+
+    it 'adds the comments block to the built file, built once when the request ends' do
+      allow(V7CMS::StaticSite).to receive(:build).and_call_original
+      expect(V7CMS::StaticSite).to receive(:build).once.with(['/posts/hello']).and_call_original
+
+      put "/api/comments/#{comment.id}/approve", '{}', ajax
+
+      expect(last_response.status).to eq(200)
+      expect(built).to include('id="comments-closed-message"', 'comments-list')
+    end
+
+    it 'still answers normally, and logs the failure, when the static build raises' do
+      logger = instance_double(Logger, error: nil)
+      allow(V7CMS::StaticSite).to receive(:logger).and_return(logger)
+      allow(V7CMS::StaticSite::Renderer).to receive(:render).and_raise('renderer exploded')
+      expect(logger).to receive(:error).with(a_string_including('Static build failed for /posts/hello'))
+
+      put "/api/comments/#{comment.id}/approve", '{}', ajax
+
+      expect(last_response.status).to eq(200)
+      expect(comment.reload.approved).to be(true)
+    end
+  end
+
   it 'destroys a post that has approved comments without error and leaves no file' do
     post_record = publish_post
     add_comment(post_record)
