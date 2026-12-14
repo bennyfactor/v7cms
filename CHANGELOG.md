@@ -11,19 +11,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The comment count and "Load More" on posts: the script read the total from the wrong place in the API response, so the count never showed and only the first 20 comments could be seen
 - The comment form on a site with no reCAPTCHA key: the Google script is no longer loaded and the form submits without a token. Embedded forms treat a blank key the same way
 - Titles, descriptions, keywords, the author name and the feed link titles containing quotes or angle brackets broke the page head; they are now escaped, as are a page's hero image URL and alt text
-- A post or page with no text of its own (for example only an image) printed an empty meta description; it now uses the site's meta description
-- A comment or form submit threw a generic error when the reCAPTCHA script had loaded but was not ready to execute; the submit now goes ahead without a token, as it does when no key is set
-- On a post whose comments close, the "Leave a Comment" heading is hidden along with the form
-- The "comments are closed" notice could be hidden by the timer of an earlier message
+- The meta description of a post or page is now built from the decoded text of the content: named entities such as `&nbsp;`, `&hellip;` and `&rsquo;` print as characters instead of literal text, content that is only a non-breaking space falls back to the site's meta description, and the cut at 151 characters can no longer split an entity. A post or page with no text of its own (for example only an image) uses the site's meta description
+- The comment form threw a generic error when reCAPTCHA had not finished loading. Comment and embedded form submits now ask for a token only when reCAPTCHA's `execute` is ready (the Enterprise object when Enterprise is configured), and otherwise submit without one
 
 ### Changed
 - The comment and form scripts are requested as `/js/comments.js?v=<version>` and `/js/forms.js?v=<version>`, so a browser fetches the new copy after an upgrade
 - Posts with comments make one fewer request to the app on load: whether comments are open is decided when the page is built, and the post template now shares the comments block used by the layouts
+- The "comments are closed" notice and the hiding of the comment form are decided when the page is built: a page served from cache, or built before comments were closed, still shows the form until a submit is refused, and then shows the closed notice in its place
 
 ### Notes
 - After upgrading the gem run `bundle exec rake v7cms:assets` and then `bundle exec rake v7cms:build`. `v7cms:assets` re-links `public/js`, `public/css` and `public/admin` to the new gem version; Apache serves `/js/comments.js` and `/js/forms.js` from those links, so without it the site keeps serving the previous version's scripts and the comment fixes in this release do not reach visitors
 - The reCAPTCHA site key is written into built files, so after changing `RECAPTCHA_SITE_KEY` (or the enterprise variables) run `bundle exec rake v7cms:build`. A deploy already does this
-- Visitors with no session cookie can still post comments and submit embedded forms; this is now covered by a spec that runs the production `Rack::Protection` middleware. Cross-origin submissions are rejected
+- If `RECAPTCHA_SECRET_KEY` (or both `RECAPTCHA_PROJECT_ID` and `RECAPTCHA_API_KEY`) is set but `RECAPTCHA_SITE_KEY` is blank, the browser sends no token. The server scores a missing token as 0.0, so comments are rejected and embedded form submissions are rejected or marked as spam, depending on the form's setting. Set the site key together with the secret, or neither
+- Visitors with no session cookie can still post comments and submit embedded forms. A spec pins this by running `Rack::Protection` with the production options in front of the application, on the repository's bundle; cross-origin submissions are rejected by that middleware
 
 ---
 
