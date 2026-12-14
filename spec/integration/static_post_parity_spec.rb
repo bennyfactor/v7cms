@@ -88,7 +88,8 @@ RSpec.describe 'Static post comments parity', type: :request do
         ENV['RECAPTCHA_SITE_KEY'] = 'a"b</script>&c'
         publish_post
 
-        expect(built).not_to include('a"b</script>')
+        expect(built).to include('const RECAPTCHA_SITE_KEY = "a\\"b\\u003c/script\\u003e\\u0026c";')
+        expect(built).not_to include('</script>&c')
         expect(built).to include('render=a%22b%3C%2Fscript%3E%26c')
       end
 

@@ -3,9 +3,15 @@
 require 'spec_helper'
 
 # A visitor who has only loaded pre-built static files has no session cookie.
-# These examples run the production middleware (Rack::Protection with the
-# application's own options, which is skipped under RACK_ENV=test) in front of
-# the application and send the requests as the site's scripts do.
+# These examples run Rack::Protection with the production options
+# (V7CMS::Application::PROTECTION_OPTIONS; the application skips its own copy
+# under RACK_ENV=test) as outer middleware around the application, and send
+# the requests as the site's scripts do. A 403 on the cross-origin examples
+# comes from that outer middleware, not from the application: with the
+# middleware removed from `app` the same requests are accepted.
+#
+# The examples with neither Origin nor Referer pin the current behaviour of
+# rack-protection (it lets such requests through), which upstream may change.
 RSpec.describe 'Submissions from visitors without a session', type: :request do
   let(:origin) { 'https://example.org' }
   let(:comment_body) do
@@ -55,7 +61,7 @@ RSpec.describe 'Submissions from visitors without a session', type: :request do
     it 'accepts a comment and stores it unapproved' do
       expect { submit(comment_url, comment_body, same_origin) }.to change(V7CMS::Comment, :count).by(1)
 
-      expect(last_request.env['HTTP_COOKIE'].to_s).to eq('')
+      expect(last_request.cookies).to be_empty
       expect(last_response.status).to eq(200)
       expect(JSON.parse(last_response.body)).to include('success' => true)
       expect(V7CMS::Comment.last.approved).to be(false)
@@ -64,9 +70,28 @@ RSpec.describe 'Submissions from visitors without a session', type: :request do
     it 'accepts an embedded form submission and stores it' do
       expect { submit(form_url, form_body, same_origin) }.to change(V7CMS::FormSubmission, :count).by(1)
 
-      expect(last_request.env['HTTP_COOKIE'].to_s).to eq('')
+      expect(last_request.cookies).to be_empty
       expect(last_response.status).to eq(200)
       expect(JSON.parse(last_response.body)).to include('success' => true)
+    end
+  end
+
+  describe 'a second request after discarding the first response cookies' do
+    it 'is still accepted' do
+      submit(comment_url, comment_body, same_origin)
+
+      expect { submit(comment_url, comment_body, same_origin) }.to change(V7CMS::Comment, :count).by(1)
+      expect(last_response.status).to eq(200)
+    end
+  end
+
+  describe 'loading a built post' do
+    it 'lists comments with no cookie, Origin or Referer' do
+      clear_cookies
+      get "/api/posts/#{blog_post.id}/comments?limit=20&offset=0"
+
+      expect(last_response.status).to eq(200)
+      expect(JSON.parse(last_response.body)).to have_key('pagination')
     end
   end
 

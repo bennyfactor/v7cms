@@ -117,7 +117,8 @@ RSpec.describe 'Forms embedded in pages and posts', type: :request do
       built = File.read(File.join(V7CMS::StaticSite.root, 'pages/contact-us/index.html'))
 
       expect(built).to include('render=a%22b%3C%2Fscript%3E%26c')
-      expect(built).not_to include('a"b</script>')
+      expect(built).to include('window.RECAPTCHA_SITE_KEY = "a\\"b\\u003c/script\\u003e\\u0026c";')
+      expect(built).not_to include('</script>&c')
     end
   end
 
