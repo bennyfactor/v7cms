@@ -2332,8 +2332,8 @@
                                     <div>
                                         <strong x-text="comment.author_name" class="text-gray-900"></strong>
                                         <span class="text-gray-500 text-sm ml-2" x-text="comment.author_email"></span>
-                                        <a :href="comment.author_url" x-show="comment.author_url"
-                                           class="text-blue-500 text-sm ml-2" target="_blank">🔗</a>
+                                        <a :href="comment.author_url" x-show="/^https?:\/\//i.test(String(comment.author_url || '').trim())"
+                                           class="text-blue-500 text-sm ml-2" target="_blank" rel="nofollow noopener">🔗</a>
                                     </div>
                                     <div class="text-sm text-gray-500">
                                         <span x-text="formatDate(comment.created_at)"></span>
