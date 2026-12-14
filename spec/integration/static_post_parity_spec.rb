@@ -17,9 +17,113 @@ RSpec.describe 'Static post comments parity', type: :request do
       expect(source).not_to include('fetch(`/api/posts/${postId}`)')
     end
 
+    it 'only asks grecaptcha for a token when it is configured and loaded' do
+      expect(source).to include("typeof grecaptcha !== 'undefined'")
+    end
+
     it 'handles a 403 from the comment POST as closed comments' do
-      expect(source).to include('response.status === 403')
-      expect(source).to include('Comments are closed for this post.')
+      expect(source).to include('response.status === 403', 'Comments are closed for this post.')
+    end
+  end
+
+  describe 'comments block in a built post' do
+    let(:env_keys) { %w[RECAPTCHA_SITE_KEY RECAPTCHA_PROJECT_ID RECAPTCHA_API_KEY] }
+
+    around do |example|
+      saved = env_keys.to_h { |k| [k, ENV.fetch(k, nil)] }
+      env_keys.each { |k| ENV.delete(k) }
+      example.run
+    ensure
+      saved.each { |k, v| v.nil? ? ENV.delete(k) : ENV[k] = v }
+    end
+
+    def built(slug = 'hello')
+      File.read(File.join(V7CMS::StaticSite.root, "posts/#{slug}/index.html"))
+    end
+
+    def publish_post(**attrs)
+      V7CMS::Post.create!({ title: 'Hello', slug: 'hello', content: '<p>Body</p>' }.merge(attrs)).tap(&:publish!)
+    end
+
+    shared_examples 'a built post with comments' do
+      it 'has the form, post id and script with the standard reCAPTCHA script when a key is set' do
+        ENV['RECAPTCHA_SITE_KEY'] = 'abc'
+        post_record = publish_post
+
+        expect(built).to include(
+          'id="comment-form"', "POST_ID = #{post_record.id}", '<script src="/js/comments.js"></script>',
+          'https://www.google.com/recaptcha/api.js?render=abc', 'RECAPTCHA_SITE_KEY = "abc"',
+          'RECAPTCHA_ENTERPRISE = false'
+        )
+      end
+
+      it 'uses the enterprise script when a project and API key are set too' do
+        ENV['RECAPTCHA_SITE_KEY'] = 'abc'
+        ENV['RECAPTCHA_PROJECT_ID'] = 'proj'
+        ENV['RECAPTCHA_API_KEY'] = 'secret'
+        publish_post
+
+        expect(built).to include('https://www.google.com/recaptcha/enterprise.js?render=abc', 'RECAPTCHA_ENTERPRISE = true')
+      end
+
+      it 'keeps the form but loads no reCAPTCHA without a site key' do
+        ENV['RECAPTCHA_SITE_KEY'] = '  '
+        post_record = publish_post
+
+        expect(built).to include('id="comment-form"', "POST_ID = #{post_record.id}", '/js/comments.js', 'RECAPTCHA_SITE_KEY = ""')
+      end
+
+      it 'omits the Google script and the recaptcha marker without a site key' do
+        publish_post
+
+        expect(built).not_to include('google.com/recaptcha')
+        expect(built).not_to include('data-recaptcha')
+      end
+
+      it 'escapes the site key in the script and the URL' do
+        ENV['RECAPTCHA_SITE_KEY'] = 'a"b</script>&c'
+        publish_post
+
+        expect(built).not_to include('a"b</script>')
+        expect(built).to include('render=a%22b%3C%2Fscript%3E%26c')
+      end
+
+      it 'leaves the form out when comments are off for the post' do
+        ENV['RECAPTCHA_SITE_KEY'] = 'abc'
+        publish_post(comments_enabled: false)
+
+        expect(built).not_to include('comment-form')
+        expect(built).not_to include('/js/comments.js')
+      end
+
+      it 'rebuilds without the form when comments are turned off site-wide' do
+        publish_post
+        expect(built).to include('id="comment-form"')
+
+        V7CMS::Setting.instance.update!(allow_comments: false)
+
+        expect(built).not_to include('comment-form')
+        expect(built).not_to include('/js/comments.js')
+      end
+    end
+
+    context 'with the standard post layout' do
+      before { V7CMS::Setting.instance.update!(layout_post: '') }
+
+      it_behaves_like 'a built post with comments'
+    end
+
+    context 'with the minimal post layout' do
+      before { V7CMS::Setting.instance.update!(layout_post: 'minimal') }
+
+      it_behaves_like 'a built post with comments'
+    end
+
+    it 'loads the reCAPTCHA API exactly once for the comments block' do
+      ENV['RECAPTCHA_SITE_KEY'] = 'abc'
+      publish_post
+
+      expect(built.scan('google.com/recaptcha').size).to eq(1)
     end
   end
 end

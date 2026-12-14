@@ -126,7 +126,7 @@ RSpec.describe 'Forms embedded in pages and posts', type: :request do
 
       body = last_response.body
       expect(body.scan(recaptcha_api).length).to eq(1)
-      expect(body).to include("const RECAPTCHA_SITE_KEY = 'site-key-1'", 'window.RECAPTCHA_SITE_KEY = "site-key-1"')
+      expect(body).to include('const RECAPTCHA_SITE_KEY = "site-key-1"', 'window.RECAPTCHA_SITE_KEY = "site-key-1"')
       expect(body).to include('/js/comments.js', forms_script)
     end
 
