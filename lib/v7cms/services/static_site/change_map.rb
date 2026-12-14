@@ -21,13 +21,12 @@ module V7CMS
         []
       end
 
-      # A comment shows only on its own post's page, never in menus or lists, so
-      # it never triggers a full rebuild. Paths the builder cannot write (an
-      # unbuildable slug) are dropped.
+      # A comment shows only on its own post's page (and, after a move, the page
+      # it left), never in menus or lists, so it never triggers a full rebuild.
+      # Paths the builder cannot write (an unbuildable slug) are dropped.
       def comment_paths(comment)
-        return [] unless comment.post
-
-        ["/posts/#{comment.post.slug}"].select { |path| Manifest.file_for(path) }
+        posts = [comment.post, *V7CMS::Post.where(id: comment.static_stale_post_ids)].compact
+        posts.map { |post| "/posts/#{post.slug}" }.uniq.select { |path| Manifest.file_for(path) }
       end
 
       def post_paths(post)

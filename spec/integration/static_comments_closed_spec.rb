@@ -171,6 +171,45 @@ RSpec.describe 'Comments on a built post when commenting is closed', type: :requ
     end
   end
 
+  describe 'moving a comment to another post' do
+    let!(:post_a) { publish_post(comments_enabled: false) }
+    let!(:post_b) { publish_post(title: 'Other', slug: 'other', comments_enabled: false) }
+
+    def built_other
+      File.read(File.join(V7CMS::StaticSite.root, 'posts/other/index.html'))
+    end
+
+    it 'moves the comments block from the old post to the new one when the comment is listed' do
+      comment = add_comment(post_a)
+      expect(built).to include('comments-list')
+
+      comment.update!(post: post_b)
+
+      expect(built).not_to include('comments-list')
+      expect(built_other).to include('comments-list')
+    end
+
+    it 'rebuilds neither post when the comment is not listed' do
+      comment = add_comment(post_a, approved: false)
+      allow(V7CMS::StaticSite).to receive(:build).and_call_original
+      expect(V7CMS::StaticSite).not_to receive(:build)
+
+      comment.update!(post: post_b)
+    end
+
+    it 'leaves both pages alone when the move is rolled back' do
+      comment = add_comment(post_a)
+      ActiveRecord::Base.transaction do
+        comment.update!(post: post_b)
+        raise ActiveRecord::Rollback
+      end
+
+      expect(built).to include('comments-list')
+      expect(built_other).not_to include('comments-list')
+      expect(comment.reload.static_stale_post_ids).to eq([])
+    end
+  end
+
   it 'destroys a post that has approved comments without error and leaves no file' do
     post_record = publish_post
     add_comment(post_record)

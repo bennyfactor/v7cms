@@ -21,6 +21,12 @@ module V7CMS
       approved && !spam
     end
 
+    # Ids of posts this comment was listed on before a move, kept until the
+    # commit is reported so the change map can rebuild them too.
+    def static_stale_post_ids
+      (@static_stale_post_ids || []).uniq
+    end
+
     def self.pending_count
       pending.count
     end
@@ -32,7 +38,14 @@ module V7CMS
     # reported. The flag is set inside the transaction and reported on commit.
     def note_public_visibility_change
       was_listed = approved_before_last_save == true && spam_before_last_save == false
-      @public_visibility_changed = true if was_listed != publicly_listed?
+      moved_while_listed = saved_change_to_post_id? && (was_listed || publicly_listed?)
+      @public_visibility_changed = true if was_listed != publicly_listed? || moved_while_listed
+      remember_previous_post if moved_while_listed
+    end
+
+    def remember_previous_post
+      previous = post_id_before_last_save
+      (@static_stale_post_ids ||= []) << previous if previous
     end
 
     def note_public_visibility_on_destroy
@@ -50,6 +63,7 @@ module V7CMS
 
     def forget_public_visibility_change
       @public_visibility_changed = nil
+      @static_stale_post_ids = nil
     end
   end
 end
