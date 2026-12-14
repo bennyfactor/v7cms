@@ -87,6 +87,38 @@ RSpec.describe 'Forms embedded in pages and posts', type: :request do
 
       expect(built).to include(forms_script, recaptcha_api, 'window.RECAPTCHA_SITE_KEY = "site-key-1"')
     end
+
+    it 'loads only the forms script in the built file when the site key is blank' do
+      ENV['RECAPTCHA_SITE_KEY'] = ' '
+      create_form('contact', require_recaptcha: true)
+      publish_page('[form:contact]')
+
+      built = File.read(File.join(V7CMS::StaticSite.root, 'pages/contact-us/index.html'))
+
+      expect(built).to include(forms_script)
+      expect(built).not_to include('google.com/recaptcha', 'RECAPTCHA_SITE_KEY')
+    end
+
+    it 'loads the Google script with the key in the built file when the site key is set' do
+      ENV['RECAPTCHA_SITE_KEY'] = 'abc'
+      create_form('contact', require_recaptcha: true)
+      publish_page('[form:contact]')
+
+      built = File.read(File.join(V7CMS::StaticSite.root, 'pages/contact-us/index.html'))
+
+      expect(built).to include(forms_script, 'https://www.google.com/recaptcha/api.js?render=abc')
+    end
+
+    it 'escapes the site key in the built file script URL and JavaScript' do
+      ENV['RECAPTCHA_SITE_KEY'] = 'a"b</script>&c'
+      create_form('contact', require_recaptcha: true)
+      publish_page('[form:contact]')
+
+      built = File.read(File.join(V7CMS::StaticSite.root, 'pages/contact-us/index.html'))
+
+      expect(built).to include('render=a%22b%3C%2Fscript%3E%26c')
+      expect(built).not_to include('a"b</script>')
+    end
   end
 
   context 'with a post' do
