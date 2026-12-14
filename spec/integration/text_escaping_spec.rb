@@ -88,4 +88,22 @@ RSpec.describe 'Plain text printed into the public pages', type: :request do
       expect(last_response.body).not_to include('<img src=x')
     end
   end
+
+  # Tripwire, not a behaviour test: there is no JavaScript runner in this repo.
+  describe 'comments.js source' do
+    let(:source) { File.read(File.expand_path('../../lib/v7cms/public/js/comments.js', __dir__)) }
+
+    it 'escapes quotes as well as angle brackets and ampersands, without the DOM' do
+      body = source[/function escapeHtml\(text\) \{.*?\n\}/m]
+
+      expect(body).to include(".replace(/\"/g, '&quot;')")
+      expect(body).to include(".replace(/'/g, '&#39;')")
+      expect(body).to include(".replace(/&/g, '&amp;')")
+      expect(body).not_to include('innerHTML')
+    end
+
+    it 'only links the author when the address starts with http:// or https://' do
+      expect(source).to include('if (/^https?:\/\//i.test(String(comment.author_url')
+    end
+  end
 end
