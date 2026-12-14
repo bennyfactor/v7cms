@@ -8,7 +8,10 @@ module V7CMS
 
     validates :author_name, presence: true, length: { maximum: 100 }
     validates :author_email, presence: true, format: { with: URI::MailTo::EMAIL_REGEXP }, length: { maximum: 100 }
-    validates :author_url, format: { with: AUTHOR_URL_FORMAT }, allow_blank: true
+    # Only when the address is new or changed: a comment stored under the old,
+    # looser check must still be approvable and markable as spam.
+    validates :author_url, format: { with: AUTHOR_URL_FORMAT }, allow_blank: true,
+                           if: :will_save_change_to_author_url?
     validates :content, presence: true, length: { maximum: 5000 }
 
     scope :approved, -> { where(approved: true, spam: false) }

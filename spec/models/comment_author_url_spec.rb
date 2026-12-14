@@ -32,4 +32,24 @@ RSpec.describe Comment, '#author_url' do
   it 'rejects trailing text after a valid address' do
     expect(comment_with_url("http://example.com\nfoo")).not_to be_valid
   end
+
+  context 'with an address stored before the check was anchored' do
+    let(:comment) do
+      comment_with_url(nil).tap do |record|
+        record.save!
+        record.update_column(:author_url, 'javascript:alert(1)//http://x')
+      end
+    end
+
+    it 'can still be moderated' do
+      expect { comment.update!(approved: true) }.not_to raise_error
+      expect { comment.update!(spam: true, approved: false) }.not_to raise_error
+    end
+
+    it 'cannot be changed to another bad address' do
+      comment.author_url = 'javascript:alert(2)//http://y'
+
+      expect(comment).not_to be_valid
+    end
+  end
 end
