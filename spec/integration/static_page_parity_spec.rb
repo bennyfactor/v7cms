@@ -97,4 +97,47 @@ RSpec.describe 'Static page parity', type: :request do
       expect(doc('pages/about/index.html').at('article img')).to be_nil
     end
   end
+
+  describe 'host-free output' do
+    it 'links the feeds with root-relative hrefs in a built post' do
+      publish_post
+
+      page = doc('posts/hello/index.html')
+
+      expect(page.at('link[type="application/rss+xml"]')['href']).to eq('/feed/rss')
+      expect(page.at('link[type="application/atom+xml"]')['href']).to eq('/feed/atom')
+    end
+
+    it 'links the feeds with root-relative hrefs in a built page' do
+      publish_page
+
+      page = doc('pages/about/index.html')
+
+      expect(page.at('link[type="application/rss+xml"]')['href']).to eq('/feed/rss')
+      expect(page.at('link[type="application/atom+xml"]')['href']).to eq('/feed/atom')
+    end
+
+    it 'leaks neither the mock request host nor localhost into a built post or page' do
+      publish_post
+      publish_page
+
+      %w[posts/hello pages/about].each do |dir|
+        expect(built("#{dir}/index.html")).not_to include('example.org', 'localhost')
+      end
+    end
+  end
+
+  describe 'description fallback' do
+    it 'prints an empty description, not the site description, for a post with no text' do
+      publish_post(content: '<img src="/a.png">')
+
+      expect(doc('posts/hello/index.html').at('meta[name=description]')['content']).to eq('')
+    end
+
+    it 'cuts the description from the content at 151 characters' do
+      publish_page(content: "<p>#{'a' * 300}</p>")
+
+      expect(doc('pages/about/index.html').at('meta[name=description]')['content']).to eq('a' * 151)
+    end
+  end
 end
