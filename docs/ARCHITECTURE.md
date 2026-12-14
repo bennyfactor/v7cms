@@ -117,13 +117,14 @@ Only paths that the generated `.htaccess` rewrite rules would serve from a file 
 
 Builds are serialised across processes and threads with an exclusive lock on `public/.static-build.lock`, held while a build renders and writes, so a build cannot write a page it rendered before another build removed it. If the lock cannot be taken, the build runs without it and logs an error.
 
-Models include `V7CMS::StaticSiteTracked` and report each committed change to a change map, which decides what to rebuild:
+Models include `V7CMS::StaticSiteTracked` and report each committed change (Comment reports only the changes listed below, through its own hook) to a change map, which decides what to rebuild:
 
 | Changed record | Rebuilds |
 |----------------|----------|
 | Setting, Theme, Menu, MenuItem, Form, FormField, Page | Everything |
 | Post | The post itself, plus its old URL when the slug changed (the old file is removed) |
 | Post that a menu links to | Everything |
+| Comment, only when it becomes or stops being publicly listed (approved and not spam), or a listed comment is created, destroyed or moved to another post | The comment's post, and every other post it was listed on during the same transaction (for example the one it left in a move). A new unapproved comment rebuilds nothing |
 
 Layout-template pages (`blog_list`, `portfolio`, and so on) are not built; they are always served dynamically because they list other content.
 

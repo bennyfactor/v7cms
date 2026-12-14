@@ -3,6 +3,7 @@
 require 'sinatra/base'
 require 'sinatra/activerecord'
 require 'json'
+require 'nokogiri'
 require 'securerandom'
 require 'omniauth'
 require 'omniauth-google-oauth2'
@@ -87,9 +88,11 @@ module V7CMS
       yield ::File.join(views, "#{name}.erb")
     end
 
-    # CSRF protection (disabled in test)
-    # Disable AuthenticityToken entirely - using session-based auth instead
-    use Rack::Protection, except: [:session_hijacking, :remote_token, :authenticity_token] unless ENV['RACK_ENV'] == 'test'
+    # Rack::Protection middleware with its default set minus these three, which
+    # need a session or token. Skipped in test; Sinatra's own built-in
+    # protection (`set :protection`) applies separately in every environment.
+    PROTECTION_OPTIONS = { except: [:session_hijacking, :remote_token, :authenticity_token] }.freeze
+    use Rack::Protection, **PROTECTION_OPTIONS unless ENV['RACK_ENV'] == 'test'
 
     # Rate limiting (disabled in test to avoid test pollution)
     unless ENV['RACK_ENV'] == 'test'
@@ -306,7 +309,7 @@ module V7CMS
           @preview_mode = true
           @title = @post.title
           @post_content, @embedded_forms = expand_form_shortcodes(@post.content.to_s)
-          @description = @post.content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
+          @description = plain_text_excerpt(@post.content)
         else
           status 404
           @title = '404 - Page Not Found'
@@ -1381,8 +1384,7 @@ module V7CMS
 
     # GET /api/posts/:id/comments - List approved comments for a post (public)
     get '/api/posts/:id/comments' do
-      post = V7CMS::Post.find_by(id: params[:id])
-      halt 404, json({ error: 'Post not found' }) unless post
+      post = find_published_post_or_halt(params[:id])
 
       limit = [params[:limit].to_i, 1].max
       limit = [limit, 100].min # Cap at 100
@@ -1406,8 +1408,7 @@ module V7CMS
 
     # POST /api/posts/:id/comments - Submit a new comment (public, requires reCAPTCHA)
     post '/api/posts/:id/comments' do
-      post_record = V7CMS::Post.find_by(id: params[:id])
-      halt 404, json({ error: 'Post not found' }) unless post_record
+      post_record = find_published_post_or_halt(params[:id])
 
       # Check if comments are allowed
       halt 403, json({ error: 'Comments are closed for this post' }) unless post_record.comments_allowed?
@@ -2558,11 +2559,25 @@ module V7CMS
     end
 
     # Comment serialization helper
+    # Only published posts have public comments (the list and the form), as
+    # /posts/:slug answers 404 for drafts.
+    def find_published_post_or_halt(id)
+      post = V7CMS::Post.find_by(id: id)
+      halt 404, json({ error: 'Post not found' }) unless post&.published_version
+      post
+    end
+
+    # Rows saved before the author_url check was anchored may hold a value
+    # that is not an http(s) address; never hand such a value to a page.
+    def safe_author_url(url)
+      url.to_s.match?(V7CMS::Comment::AUTHOR_URL_FORMAT) ? url : nil
+    end
+
     def comment_json(comment)
       {
         id: comment.id,
         author_name: comment.author_name,
-        author_url: comment.author_url,
+        author_url: safe_author_url(comment.author_url),
         content: comment.content,
         created_at: comment.created_at.iso8601,
         post_id: comment.post_id
@@ -2575,7 +2590,7 @@ module V7CMS
         id: comment.id,
         author_name: comment.author_name,
         author_email: comment.author_email,
-        author_url: comment.author_url,
+        author_url: safe_author_url(comment.author_url),
         content: comment.content,
         ip_address: comment.ip_address,
         recaptcha_score: comment.recaptcha_score,
@@ -2786,6 +2801,21 @@ module V7CMS
       candidates.lazy.map { |c| rows.find { |r| r.short_path == c } }.find(&:itself)
     end
 
+    # Plain text for a meta description: form shortcodes removed, tags
+    # dropped, entities decoded, whitespace (including non-breaking spaces)
+    # collapsed, then cut to length characters. Cutting after decoding means
+    # an entity is never split. The layout escapes the result when printing.
+    # A space goes in at each block tag and line break, so "<p>One</p><p>Two</p>"
+    # reads "One Two"; inline tags such as <em> do not split a word.
+    def plain_text_excerpt(html, length = 151)
+      text = html.to_s.gsub(/\[form:[a-z0-9-]+\]/, '')
+      return '' if text.strip.empty?
+
+      text = text.gsub(%r{<(?=/?(?:p|div|br|li|ul|ol|h[1-6]|blockquote|pre|hr|tr|td|th|table|figure|figcaption|section|article)\b)}i, ' <')
+
+      Nokogiri::HTML.fragment(text).text.gsub(/[[:space:]]+/, ' ').strip[0, length]
+    end
+
     # Sets the view variables for a public page from its published version:
     # title, content and description come from the published snapshot, so
     # draft edits to them are not shown to visitors. Not versioned, and so
@@ -2796,7 +2826,7 @@ module V7CMS
       @page_title = version ? version.title : page.title
       @page_content, @embedded_forms = expand_form_shortcodes(raw_content)
       @title = @page_title
-      @description = raw_content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
+      @description = plain_text_excerpt(raw_content)
     end
 
     # Sets the view variables for a public post from its published version,
@@ -2804,7 +2834,7 @@ module V7CMS
     def prepare_post_view(version)
       @title = version.title
       @post_content, @embedded_forms = expand_form_shortcodes(version.content.to_s)
-      @description = version.content.to_s.gsub(/\[form:[a-z0-9-]+\]/, '').gsub(/<[^>]*>/, '')[0..150]
+      @description = plain_text_excerpt(version.content)
     end
 
     def resolve_page(slug_path)

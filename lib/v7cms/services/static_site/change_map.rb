@@ -16,8 +16,20 @@ module V7CMS
       def paths_for(record)
         return :all if SITE_WIDE.include?(record.class.name)
         return post_paths(record) if record.is_a?(V7CMS::Post)
+        return comment_paths(record) if record.is_a?(V7CMS::Comment)
 
         []
+      end
+
+      # A comment shows only on the pages of posts it was listed on during the
+      # transaction (its own post, and any it left), never in menus or lists, so
+      # it never triggers a full rebuild.
+      # Paths the builder cannot write (an unbuildable slug) are dropped.
+      # The posts are read fresh: the comment's loaded post may carry a slug
+      # from before a rename.
+      def comment_paths(comment)
+        ids = [comment.post_id, *comment.static_stale_post_ids].compact.uniq
+        V7CMS::Post.where(id: ids).map { |post| "/posts/#{post.slug}" }.uniq.select { |path| Manifest.file_for(path) }
       end
 
       def post_paths(post)

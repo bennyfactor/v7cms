@@ -8,14 +8,14 @@
 <article class="bg-white rounded-lg shadow-md overflow-hidden">
     <div class="p-8">
         <header class="mb-8 border-b pb-6">
-            <h1 class="text-4xl font-bold text-gray-900 mb-4"><%= @title %></h1>
+            <h1 class="text-4xl font-bold text-gray-900 mb-4"><%= h(@title) %></h1>
             <div class="flex items-center text-gray-600 text-sm">
                 <time datetime="<%= @post.created_at.iso8601 %>">
-                    Published on <%= @post.created_at.strftime(@settings.date_format) %>
+                    Published on <%= h(@post.created_at.strftime(@settings.date_format)) %>
                 </time>
                 <% if @post.public_updated_at != @post.created_at %>
                     <span class="mx-2">•</span>
-                    <span>Updated <%= @post.public_updated_at.strftime(@settings.date_format) %></span>
+                    <span>Updated <%= h(@post.public_updated_at.strftime(@settings.date_format)) %></span>
                 <% end %>
             </div>
         </header>

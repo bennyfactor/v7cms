@@ -82,6 +82,8 @@ See the [README.md OAuth Configuration section](../README.md#oauth-configuration
 
 **Note:** v7cms supports both standard reCAPTCHA v3 and reCAPTCHA Enterprise. If your Google account has been migrated to Enterprise, see the [reCAPTCHA Setup section in the Installation Guide](INSTALLATION.md#recaptcha-setup) for Enterprise-specific configuration.
 
+**Rebuild after changing keys:** the reCAPTCHA site key is written into the pre-built pages, so after changing `RECAPTCHA_SITE_KEY` (or the enterprise variables) run `bundle exec rake v7cms:build`. A deploy that runs the build already does this.
+
 ---
 
 ## Docker Deployment
@@ -123,6 +125,7 @@ docker exec v7cms bundle exec rake db:migrate
 4. **Build static files:**
 
 ```bash
+docker exec v7cms bundle exec rake v7cms:assets
 docker exec v7cms bundle exec rake v7cms:build
 ```
 
@@ -159,6 +162,7 @@ Deploy:
 ```bash
 docker-compose -f docker-compose.prod.yml up -d
 docker-compose -f docker-compose.prod.yml exec web bundle exec rake db:migrate
+docker-compose -f docker-compose.prod.yml exec web bundle exec rake v7cms:assets
 docker-compose -f docker-compose.prod.yml exec web bundle exec rake v7cms:build
 ```
 
@@ -238,6 +242,7 @@ RACK_ENV=production bundle exec rake db:migrate
 #### 7. Build Static Files
 
 ```bash
+RACK_ENV=production bundle exec rake v7cms:assets
 RACK_ENV=production bundle exec rake v7cms:build
 ```
 
@@ -729,11 +734,30 @@ cd ~/yourdomain.com
 git pull origin main
 bundle install --deployment
 RACK_ENV=production bundle exec rake db:migrate
-# Regenerate .htaccess so template changes in the new gem version take effect
+# Re-link the gem's scripts and styles into public/ (see below), then regenerate
+# .htaccess so template changes in the new gem version take effect
+RACK_ENV=production bundle exec rake v7cms:assets
 RACK_ENV=production bundle exec rake v7cms:htaccess
+# Rebuild the static pages so they load the new scripts
+RACK_ENV=production bundle exec rake v7cms:build
 # Touch index.fcgi to restart FastCGI
 touch index.fcgi
 ```
+
+`v7cms:assets` symlinks each file of the gem's `js/` and `css/` directories into `public/js` and `public/css`, and the `admin` directory into `public/admin` (it copies instead when symlinks are not allowed).
+
+- **`public/admin` is replaced wholesale.** Unless it is already a link to the installed gem's `admin` directory, the task deletes whatever is at `public/admin` (`FileUtils.rm_rf`), including a real directory and anything you added to it by hand, and then links or copies the gem's directory in its place. Keep your own files out of `public/admin`.
+- **In `public/js` and `public/css` the task only replaces links.** Each file the gem provides (`admin.js`, `comments.js` and `forms.js` in `js/`; `input.css` and `output.css` in `css/`) is handled one at a time. A link that already points at the installed gem's file is left alone. Any other link at that name, such as one into an older gem version's directory, is removed and relinked. A regular file at that name is skipped and left untouched. That includes a copy made by an earlier run that could not create links, so copied scripts stay at the version they were copied from. Files with other names, such as your own, are never touched.
+
+Apache serves `/js/comments.js` and `/js/forms.js` straight from `public/js`. After upgrading the gem, run `bundle exec rake v7cms:assets` and then `bundle exec rake v7cms:build`. Where `public/js` holds links this refreshes them, but where it holds copied files the task does not update them, and the site keeps serving the previous version's scripts, so script fixes in the new version (such as the comment fixes in 0.4.1) do not reach visitors. The built pages request the scripts with `?v=<gem version>`, so browsers fetch the new copy once the files are updated.
+
+To refresh copied assets safely:
+
+1. Run `ls -l public/js public/css`. A line starting with `l` and ending in `-> /path/to/gem/...` is a link; a line starting with `-` is a regular file (a copy, or a file of your own).
+2. Delete only the regular files whose names are ones the gem provides: `public/js/admin.js`, `public/js/comments.js`, `public/js/forms.js`, `public/css/input.css` and `public/css/output.css`. Leave every other file, and any of these names you edited on purpose, alone.
+3. Run `bundle exec rake v7cms:assets` again. It recreates the deleted files as links (or fresh copies where links are not allowed), then run `bundle exec rake v7cms:build`.
+
+`public/admin` needs no manual step: the task removes and relinks or recopies it on every run unless it is already a correct link.
 
 ### Monitoring Checklist
 

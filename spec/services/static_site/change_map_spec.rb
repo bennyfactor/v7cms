@@ -38,6 +38,22 @@ RSpec.describe V7CMS::StaticSite::ChangeMap do
       expect(described_class.paths_for(post_record)).to eq(:all)
     end
 
+    it 'rebuilds only the post of a comment, even when a menu links to the post' do
+      post_record = V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: 'x')
+      menu = V7CMS::Menu.create!(name: 'Main', location: 'header')
+      menu.menu_items.create!(label: 'Hello', link_type: 'post', linkable: post_record)
+      comment = post_record.comments.create!(author_name: 'Ann', author_email: 'ann@example.com', content: 'Hi')
+
+      expect(described_class.paths_for(comment)).to eq(['/posts/hello'])
+    end
+
+    it 'maps a comment on a post with an unbuildable slug to nothing' do
+      post_record = V7CMS::Post.create!(title: 'Odd', slug: 'a.b', content: 'x')
+      comment = post_record.comments.create!(author_name: 'Ann', author_email: 'ann@example.com', content: 'Hi')
+
+      expect(described_class.paths_for(comment)).to eq([])
+    end
+
     it 'returns nothing for records that appear in no built file' do
       expect(described_class.paths_for(V7CMS::Tag.new)).to eq([])
     end

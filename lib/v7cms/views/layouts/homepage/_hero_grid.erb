@@ -3,13 +3,13 @@
   <!-- Welcome Section -->
   <div class="text-center mb-12">
     <h1 class="text-3xl sm:text-4xl font-bold text-gray-900 mb-3">
-      <%= @page&.title || @settings.welcome_title %>
+      <%= h(@page&.title || @settings.welcome_title) %>
     </h1>
     <% if @page&.content.present? %>
     <div class="text-lg text-gray-600 max-w-2xl mx-auto"><%= @page.content %></div>
     <% elsif @settings.welcome_subtitle.present? %>
     <p class="text-lg text-gray-600 max-w-2xl mx-auto">
-      <%= @settings.welcome_subtitle %>
+      <%= h(@settings.welcome_subtitle) %>
     </p>
     <% end %>
   </div>
@@ -31,16 +31,16 @@
 
     <!-- Hero Post -->
     <article class="mb-12 bg-white rounded-lg shadow-lg overflow-hidden hover:shadow-xl transition-shadow duration-300">
-      <a href="/<%= hero_item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= hero_item.slug %>" class="block group">
+      <a href="/<%= hero_item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= h(hero_item.slug) %>" class="block group">
         <% if hero_item.respond_to?(:hero_image_url) && hero_item.hero_image_url.present? %>
-        <img src="<%= hero_item.hero_image_url %>"
-             alt="<%= hero_item.title %>"
+        <img src="<%= h(hero_item.hero_image_url) %>"
+             alt="<%= h(hero_item.title) %>"
              class="w-full h-64 md:h-80 object-cover">
         <% end %>
         <div class="p-8 sm:p-12">
           <div class="flex items-center gap-3 text-sm text-gray-500 mb-4">
             <time datetime="<%= hero_item.created_at.iso8601 %>">
-              <%= hero_item.created_at.strftime(@settings.date_format) %>
+              <%= h(hero_item.created_at.strftime(@settings.date_format)) %>
             </time>
             <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
               Featured
@@ -48,12 +48,12 @@
           </div>
 
           <h2 class="text-3xl sm:text-4xl lg:text-5xl font-bold text-gray-900 mb-4 group-hover:text-blue-600 transition-colors duration-200">
-            <%= hero_item.title %>
+            <%= h(hero_item.title) %>
           </h2>
 
           <% if hero_item.content %>
             <div class="prose prose-lg max-w-none text-gray-600 mb-6 line-clamp-3">
-              <%= hero_item.content.gsub(/<[^>]*>/, '').strip[0..300] %>...
+              <%= h(plain_text_excerpt(hero_item.content, 301)) %>...
             </div>
           <% end %>
 
@@ -72,24 +72,24 @@
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
         <% grid_items.each do |item| %>
           <article class="bg-white rounded-lg shadow-md overflow-hidden hover:shadow-xl transition-shadow duration-300">
-            <a href="/<%= item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= item.slug %>" class="block group">
+            <a href="/<%= item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= h(item.slug) %>" class="block group">
               <% if item.respond_to?(:hero_image_url) && item.hero_image_url.present? %>
-              <img src="<%= item.hero_image_url %>"
-                   alt="<%= item.title %>"
+              <img src="<%= h(item.hero_image_url) %>"
+                   alt="<%= h(item.title) %>"
                    class="w-full h-48 object-cover">
               <% end %>
               <div class="p-6">
                 <time datetime="<%= item.created_at.iso8601 %>" class="text-sm text-gray-500 block mb-3">
-                  <%= item.created_at.strftime(@settings.date_format) %>
+                  <%= h(item.created_at.strftime(@settings.date_format)) %>
                 </time>
 
                 <h3 class="text-xl font-bold text-gray-900 mb-3 group-hover:text-blue-600 transition-colors duration-200 line-clamp-2">
-                  <%= item.title %>
+                  <%= h(item.title) %>
                 </h3>
 
                 <% if item.content %>
                   <div class="text-gray-600 mb-4 line-clamp-3">
-                    <%= item.content.gsub(/<[^>]*>/, '').strip[0..150] %>...
+                    <%= h(plain_text_excerpt(item.content, 151)) %>...
                   </div>
                 <% end %>
 

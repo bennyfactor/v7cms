@@ -5,6 +5,35 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-13
+
+### Fixed
+- The comment count and "Load More" on posts: the script read the total from the wrong place in the API response, so the count never showed and only the first 20 comments could be seen
+- The comment form on a site with no reCAPTCHA key: the Google script is no longer loaded and the form submits without a token. Embedded forms treat a blank key the same way
+- Titles, descriptions, keywords, the author name and the feed link titles containing quotes or angle brackets broke the page head; they are now escaped, as are a page's hero image URL and alt text
+- The meta description of a post or page is now built from the decoded text of the content: named entities such as `&nbsp;`, `&hellip;` and `&rsquo;` print as characters instead of literal text, content that is only a non-breaking space falls back to the site's meta description, and the cut at 151 characters can no longer split an entity. A post or page with no text of its own (for example only an image) uses the site's meta description
+- Titles, the site name and the tagline were printed unescaped in the page body (post and page headings, breadcrumbs, subpage and back links, the header), so a title such as `A <b> B` could change the page around it; they are now escaped. Menu labels were already escaped. The same fix covers the home page and the layout-template pages (`blog_list`, `blog_grid`, `hero_grid`, `minimal`, `portfolio` and `landing`): post and page titles, the welcome title and subtitle, hero image URLs and slugs in links, and the name and description on the standalone form page. The excerpts there are covered by the next entry
+- The `magazine` homepage layout returned an error whenever there was a post to show, because it called a helper that does not exist. It now prints its excerpts as plain text
+- The public comments list (`GET /api/posts/:id/comments`) answered for draft and unpublished posts; it now returns 404 unless the post is published. Submitting a comment (`POST /api/posts/:id/comments`) to a post that is not published now also returns 404 and creates nothing; before, it was accepted
+- The comment form threw a generic error when reCAPTCHA had not finished loading. Comment and embedded form submits now ask for a token from reCAPTCHA (the Enterprise object when Enterprise is configured) when a site key is set. If its `execute` is not available yet, or fails, nothing is sent: the visitor sees "Spam protection is still loading. Please try again in a moment." and the form stays filled in. With no site key the submit goes without a token
+- Plain text printed into pages is now escaped: the footer text, dates (the date format is free text), page paths in links, and the excerpts on the home page and layout-template pages (`blog_list`, `blog_grid`, `hero_grid`, `minimal`, `portfolio`, `landing`), which are now decoded plain text cut to the same length as before. A footer text that contained HTML now shows it as text
+- A comment author's address was checked with a pattern that was not anchored, so a value such as `javascript:alert(1)//http://x` was accepted and could end up in a link. Only a whole `http://` or `https://` address is accepted now, the public and admin comment lists return no address for a stored value that fails the check, the comment list script links an author only for such addresses and escapes quotes in what it prints, and the admin comment list links the address only when it starts with `http://` or `https://`
+- The embedded form's slug, field names, field types and number and length limits are escaped where they are printed into attributes
+
+### Changed
+- The comment and form scripts are requested as `/js/comments.js?v=<version>` and `/js/forms.js?v=<version>`, so a browser fetches the new copy after an upgrade
+- Posts with comments make one fewer request to the app on load: whether comments are open is decided when the page is built, and the post template now shares the comments block used by the layouts
+- Commenting that is closed on a post or site-wide no longer hides the comments already approved. The built page keeps the heading with its count and the list, and shows "Comments are closed for this post." where the form was, with no form, no reCAPTCHA script and no site key. A post with comments closed and none approved shows no comments block. A post's page is rebuilt when one of its comments becomes publicly listed (approved and not spam) or stops being listed, when a listed comment is created or deleted, and, for both posts, when a listed comment is moved to another post. A new unapproved comment, and marking as spam or deleting a pending comment, rebuild nothing
+- Whether the form or the closed notice shows is decided when the page is built: a page served from cache, or built before comments were closed, still shows the form until a submit is refused, and then the form is replaced by the same closed notice
+
+### Notes
+- After upgrading the gem run `bundle exec rake v7cms:assets` and then `bundle exec rake v7cms:build`. `v7cms:assets` relinks the gem's files in `public/js` and `public/css` that are links, and replaces `public/admin` wholesale (anything you added there is deleted). It skips any regular file already in `public/js` or `public/css`, including copies made by an earlier run that could not create links, so those stay at the old version and the comment fixes in this release do not reach visitors. To refresh them, check `ls -l public/js public/css`, delete the regular files named `admin.js`, `comments.js`, `forms.js`, `input.css` or `output.css` that you did not edit on purpose, and run the task again; files of your own are never touched. See docs/DEPLOYMENT.md
+- The reCAPTCHA site key is written into built files, so after changing `RECAPTCHA_SITE_KEY` (or the enterprise variables) run `bundle exec rake v7cms:build`. A deploy already does this
+- If `RECAPTCHA_SECRET_KEY` (or both `RECAPTCHA_PROJECT_ID` and `RECAPTCHA_API_KEY`) is set but `RECAPTCHA_SITE_KEY` is blank, the browser sends no token. The server scores a missing token as 0.0, so comments are rejected and embedded form submissions are rejected or marked as spam, depending on the form's setting. Set the site key together with the secret, or neither
+- Visitors with no session cookie can still post comments and submit embedded forms. A spec pins this by running `Rack::Protection` with the production options in front of the application, on the repository's bundle; cross-origin submissions are rejected by that middleware
+
+---
+
 ## [0.4.0] - 2026-12-11
 
 ### Changed
@@ -20,9 +49,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Published posts had no comments section, because the static template never included it
 - The copyright year was frozen at build time
 - Post slugs that could not be served statically (containing dots or other characters outside the `.htaccess` rewrite pattern) are no longer written to disk; those posts are served dynamically
-
-### Known limitations
-- A page's hero image changes on the public page as soon as it is saved, before publishing, because it is not versioned
 
 **Upgrade steps:** this is a minor-version bump, so a Gemfile pinned to `~> 0.3.0` will not pick it up. Change the constraint to `~> 0.4.0`, run `bundle update v7cms`, then run `bundle exec rake v7cms:build`.
 

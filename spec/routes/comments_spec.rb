@@ -116,6 +116,13 @@ RSpec.describe 'Comments API' do
       get "/api/posts/99999/comments"
       expect(last_response.status).to eq(404)
     end
+
+    it 'returns 404 for a post that is not published' do
+      test_post.unpublish!
+
+      get "/api/posts/#{test_post.id}/comments"
+      expect(last_response.status).to eq(404)
+    end
   end
 
   describe 'POST /api/posts/:id/comments' do
@@ -193,6 +200,20 @@ RSpec.describe 'Comments API' do
       }.to_json, { 'CONTENT_TYPE' => 'application/json' }
 
       expect(last_response.status).to eq(404)
+    end
+
+    it 'returns 404 and creates nothing for a post that is not published' do
+      allow_any_instance_of(CMS).to receive(:verify_recaptcha_v3).and_return(0.9)
+      draft = Post.create!(title: 'Draft', slug: 'draft', comments_enabled: true, status: 'ready')
+
+      expect do
+        post "/api/posts/#{draft.id}/comments", {
+          author_name: 'Test', author_email: 'test@example.com', content: 'Hi', recaptcha_token: 'test_token'
+        }.to_json, { 'CONTENT_TYPE' => 'application/json' }
+      end.not_to change(Comment, :count)
+
+      expect(last_response.status).to eq(404)
+      expect(JSON.parse(last_response.body)).to eq('error' => 'Post not found')
     end
 
     it 'returns 403 when comments are disabled globally' do

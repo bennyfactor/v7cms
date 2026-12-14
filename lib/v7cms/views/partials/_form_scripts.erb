@@ -2,18 +2,19 @@
     reCAPTCHA API and config when any of the forms requires it. Local: forms.
     A post's comment section loads the reCAPTCHA API itself and says so in
     @recaptcha_api_loaded, so the API script is not loaded twice. %>
-<script src="/js/forms.js"></script>
-<% if forms.any?(&:require_recaptcha) && ENV['RECAPTCHA_SITE_KEY'] %>
+<script src="/js/forms.js?v=<%= V7CMS::VERSION %>"></script>
+<% recaptcha_key = ENV['RECAPTCHA_SITE_KEY'].to_s.strip %>
+<% if forms.any?(&:require_recaptcha) && !recaptcha_key.empty? %>
   <% recaptcha_enterprise = ENV['RECAPTCHA_PROJECT_ID'] && ENV['RECAPTCHA_API_KEY'] %>
   <% unless @recaptcha_api_loaded %>
     <% if recaptcha_enterprise %>
-      <script src="https://www.google.com/recaptcha/enterprise.js?render=<%= ENV['RECAPTCHA_SITE_KEY'] %>"></script>
+      <script src="https://www.google.com/recaptcha/enterprise.js?render=<%= Rack::Utils.escape(recaptcha_key) %>"></script>
     <% else %>
-      <script src="https://www.google.com/recaptcha/api.js?render=<%= ENV['RECAPTCHA_SITE_KEY'] %>"></script>
+      <script src="https://www.google.com/recaptcha/api.js?render=<%= Rack::Utils.escape(recaptcha_key) %>"></script>
     <% end %>
   <% end %>
   <script>
-    window.RECAPTCHA_SITE_KEY = <%= ENV['RECAPTCHA_SITE_KEY'].to_json %>;
+    window.RECAPTCHA_SITE_KEY = <%= recaptcha_key.to_json %>;
     window.RECAPTCHA_ENTERPRISE = <%= (recaptcha_enterprise ? true : false) %>;
   </script>
 <% end %>
