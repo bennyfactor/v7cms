@@ -1,10 +1,14 @@
 module V7CMS
   class Comment < ActiveRecord::Base
+    # Anchored: the bare URI pattern also matches an http address buried in
+    # something like javascript:alert(1)//http://x.
+    AUTHOR_URL_FORMAT = /\A#{URI::DEFAULT_PARSER.make_regexp(%w[http https])}\z/
+
     belongs_to :post, class_name: 'V7CMS::Post'
 
     validates :author_name, presence: true, length: { maximum: 100 }
     validates :author_email, presence: true, format: { with: URI::MailTo::EMAIL_REGEXP }, length: { maximum: 100 }
-    validates :author_url, format: { with: URI::DEFAULT_PARSER.make_regexp(['http', 'https']) }, allow_blank: true
+    validates :author_url, format: { with: AUTHOR_URL_FORMAT }, allow_blank: true
     validates :content, presence: true, length: { maximum: 5000 }
 
     scope :approved, -> { where(approved: true, spam: false) }

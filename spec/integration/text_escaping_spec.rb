@@ -73,23 +73,19 @@ RSpec.describe 'Plain text printed into the public pages', type: :request do
       expect(last_response.body).not_to include('<i>x</i>')
     end
   end
-end
 
-RSpec.describe 'Child page excerpts in the portfolio layout', type: :request do
-  def app
-    CMS
-  end
+  describe 'child page excerpts in the portfolio layout' do
+    it 'prints the excerpt as escaped text' do
+      parent = V7CMS::Page.create!(title: 'Work', slug: 'work', content: '<p>Intro</p>', page_type: 'portfolio', content_source: 'children')
+      parent.publish!
+      child = V7CMS::Page.create!(title: 'Piece', slug: 'piece', parent: parent, content: '<p>Fish &amp; chips &lt;script&gt;alert(1)&lt;/script&gt; <img src=x onerror=alert(2)</p>')
+      child.publish!
 
-  it 'prints the excerpt as escaped text' do
-    parent = V7CMS::Page.create!(title: 'Work', slug: 'work', content: '<p>Intro</p>', page_type: 'portfolio', content_source: 'children')
-    parent.publish!
-    child = V7CMS::Page.create!(title: 'Piece', slug: 'piece', parent: parent, content: '<p>Fish &amp; chips &lt;script&gt;alert(1)&lt;/script&gt; <img src=x onerror=alert(2)</p>')
-    child.publish!
+      get '/pages/work'
 
-    get '/pages/work'
-
-    expect(last_response.body).to include('Fish &amp; chips')
-    expect(last_response.body).not_to include('<script>alert(1)')
-    expect(last_response.body).not_to include('<img src=x')
+      expect(last_response.body).to include('Fish &amp; chips')
+      expect(last_response.body).not_to include('<script>alert(1)')
+      expect(last_response.body).not_to include('<img src=x')
+    end
   end
 end

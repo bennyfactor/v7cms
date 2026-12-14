@@ -2567,11 +2567,17 @@ module V7CMS
       post
     end
 
+    # Rows saved before the author_url check was anchored may hold a value
+    # that is not an http(s) address; never hand such a value to a page.
+    def safe_author_url(url)
+      url.to_s.match?(V7CMS::Comment::AUTHOR_URL_FORMAT) ? url : nil
+    end
+
     def comment_json(comment)
       {
         id: comment.id,
         author_name: comment.author_name,
-        author_url: comment.author_url,
+        author_url: safe_author_url(comment.author_url),
         content: comment.content,
         created_at: comment.created_at.iso8601,
         post_id: comment.post_id
@@ -2584,7 +2590,7 @@ module V7CMS
         id: comment.id,
         author_name: comment.author_name,
         author_email: comment.author_email,
-        author_url: comment.author_url,
+        author_url: safe_author_url(comment.author_url),
         content: comment.content,
         ip_address: comment.ip_address,
         recaptcha_score: comment.recaptcha_score,
