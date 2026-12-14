@@ -166,6 +166,9 @@ RSpec.describe 'Comments on a built post when commenting is closed', type: :requ
         comment.update!(approved: true)
         raise ActiveRecord::Rollback
       end
+      # Same object, so any tracking state left on it by the rolled-back save is
+      # still there; the reload only makes sure the edit below is content alone.
+      comment.reload
       allow(V7CMS::StaticSite).to receive(:changed).and_call_original
       expect(V7CMS::StaticSite).not_to receive(:changed)
 
