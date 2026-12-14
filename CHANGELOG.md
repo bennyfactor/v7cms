@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The comment form on a site with no reCAPTCHA key: the Google script is no longer loaded and the form submits without a token. Embedded forms treat a blank key the same way
 - Titles, descriptions, keywords, the author name and the feed link titles containing quotes or angle brackets broke the page head; they are now escaped, as are a page's hero image URL and alt text
 - A post or page with no text of its own (for example only an image) printed an empty meta description; it now uses the site's meta description
+- A comment or form submit threw a generic error when the reCAPTCHA script had loaded but was not ready to execute; the submit now goes ahead without a token, as it does when no key is set
+- On a post whose comments close, the "Leave a Comment" heading is hidden along with the form
 - The "comments are closed" notice could be hidden by the timer of an earlier message
 
 ### Changed

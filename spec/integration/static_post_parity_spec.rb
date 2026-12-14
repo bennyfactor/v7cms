@@ -17,8 +17,12 @@ RSpec.describe 'Static post comments parity', type: :request do
       expect(source).not_to include('fetch(`/api/posts/${postId}`)')
     end
 
-    it 'only asks grecaptcha for a token when it is configured and loaded' do
-      expect(source).to include("typeof grecaptcha !== 'undefined'")
+    it 'only asks reCAPTCHA for a token when it is configured and ready to execute' do
+      expect(source).to include("typeof recaptchaObj?.execute === 'function'")
+    end
+
+    it 'hides the form heading by id when comments close' do
+      expect(source).to include("getElementById('comment-form-heading')")
     end
 
     it 'handles a 403 from the comment POST as closed comments' do
@@ -51,7 +55,7 @@ RSpec.describe 'Static post comments parity', type: :request do
         post_record = publish_post
 
         expect(built).to include(
-          'id="comment-form"', "POST_ID = #{post_record.id}", "<script src=\"/js/comments.js?v=#{V7CMS::VERSION}\"></script>",
+          'id="comment-form"', 'id="comment-form-heading"', "POST_ID = #{post_record.id}", "<script src=\"/js/comments.js?v=#{V7CMS::VERSION}\"></script>",
           'https://www.google.com/recaptcha/api.js?render=abc', 'RECAPTCHA_SITE_KEY = "abc"',
           'RECAPTCHA_ENTERPRISE = false'
         )
