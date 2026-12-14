@@ -150,4 +150,54 @@ RSpec.describe V7CMS::FormRenderer do
       expect(html).to include('pattern=')
     end
   end
+
+  describe 'values stored without going through validation' do
+    def stored(field, **columns)
+      field.update_columns(columns)
+      described_class.render(form.reload)
+    end
+
+    it 'escapes a field name in every attribute that carries it' do
+      field = form.form_fields.create!(field_type: 'text', name: 'plain', label: 'Plain', position: 3)
+
+      html = stored(field, name: 'a" onfocus="x')
+
+      expect(html).not_to include('onfocus="x')
+      expect(html).to include('name="a&quot; onfocus=&quot;x"')
+      expect(html).to include('id="field_a&quot; onfocus=&quot;x"')
+    end
+
+    it 'escapes a checkbox name and a radio name' do
+      box = form.form_fields.create!(field_type: 'checkbox', name: 'box', label: 'Box', position: 3)
+      radio = form.form_fields.create!(field_type: 'radio', name: 'rad', label: 'Rad', position: 4,
+                                       options: '[{"value":"a","label":"A"}]')
+      radio.update_columns(name: 'r" x="y')
+
+      html = stored(box, name: 'b" x="y')
+
+      expect(html).not_to include('" x="y')
+    end
+
+    it 'escapes the field type' do
+      field = form.form_fields.create!(field_type: 'text', name: 'plain', label: 'Plain', position: 3)
+
+      html = stored(field, field_type: 'text" onfocus="x')
+
+      expect(html).not_to include('onfocus="x')
+    end
+
+    it 'escapes the numeric limits' do
+      field = form.form_fields.create!(field_type: 'number', name: 'qty', label: 'Qty', position: 3)
+
+      html = stored(field, validation_rules: '{"min":"1\" onfocus=\"x","max":"2\" onfocus=\"x","min_length":"3\" onfocus=\"x","max_length":"4\" onfocus=\"x"}')
+
+      expect(html).not_to include('onfocus="x')
+    end
+
+    it 'escapes the form slug in the action and the data attribute' do
+      form.update_column(:slug, 'a" onfocus="x')
+
+      expect(described_class.render(form.reload)).not_to include('onfocus="x')
+    end
+  end
 end

@@ -13,7 +13,7 @@ module V7CMS
 
     def render
       lines = []
-      lines << %(<form action="/forms/#{@form.slug}/submit" method="POST" data-form-slug="#{@form.slug}"#{recaptcha_attr}>)
+      lines << %(<form action="/forms/#{escape(@form.slug)}/submit" method="POST" data-form-slug="#{escape(@form.slug)}"#{recaptcha_attr}>)
       lines << '  <div class="form-fields space-y-6">'
       @fields.each { |field| lines << render_field(field) }
       lines << '  </div>'
@@ -45,7 +45,7 @@ module V7CMS
 
     def render_label(field)
       required_mark = field.required? ? ' <span class="text-red-500">*</span>' : ''
-      %(      <label for="field_#{field.name}" class="block text-sm font-medium text-gray-700 mb-1">#{escape(field.label)}#{required_mark}</label>)
+      %(      <label for="field_#{escape(field.name)}" class="block text-sm font-medium text-gray-700 mb-1">#{escape(field.label)}#{required_mark}</label>)
     end
 
     def render_input(field)
@@ -61,19 +61,19 @@ module V7CMS
     def render_standard_input(field)
       attrs = common_attrs(field)
       rules = field.parsed_validation_rules
-      attrs << %( min="#{rules['min']}") if rules['min']
-      attrs << %( max="#{rules['max']}") if rules['max']
-      attrs << %( minlength="#{rules['min_length']}") if rules['min_length']
-      attrs << %( maxlength="#{rules['max_length']}") if rules['max_length']
+      attrs << %( min="#{escape(rules['min'])}") if rules['min']
+      attrs << %( max="#{escape(rules['max'])}") if rules['max']
+      attrs << %( minlength="#{escape(rules['min_length'])}") if rules['min_length']
+      attrs << %( maxlength="#{escape(rules['max_length'])}") if rules['max_length']
       attrs << %( pattern="#{escape(rules['pattern'])}") if rules['pattern']
-      %(      <input type="#{field.field_type}"#{attrs} class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-blue-500">)
+      %(      <input type="#{escape(field.field_type)}"#{attrs} class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-blue-500">)
     end
 
     def render_textarea(field)
       attrs = common_attrs(field)
       rules = field.parsed_validation_rules
-      attrs << %( minlength="#{rules['min_length']}") if rules['min_length']
-      attrs << %( maxlength="#{rules['max_length']}") if rules['max_length']
+      attrs << %( minlength="#{escape(rules['min_length'])}") if rules['min_length']
+      attrs << %( maxlength="#{escape(rules['max_length'])}") if rules['max_length']
       %(      <textarea#{attrs} rows="4" class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-blue-500"></textarea>)
     end
 
@@ -90,6 +90,7 @@ module V7CMS
     end
 
     def render_radio(field)
+      name = escape(field.name)
       lines = []
       lines << '      <fieldset class="space-y-2">'
       if field.label.present?
@@ -97,10 +98,10 @@ module V7CMS
         lines << %(        <legend class="block text-sm font-medium text-gray-700 mb-1">#{escape(field.label)}#{required_mark}</legend>)
       end
       field.parsed_options.each_with_index do |opt, i|
-        id = "field_#{field.name}_#{i}"
+        id = "field_#{name}_#{i}"
         req = field.required? ? ' required' : ''
         lines << '        <div class="flex items-center">'
-        lines << %(          <input type="radio" id="#{id}" name="#{field.name}" value="#{escape(opt['value'])}"#{req} class="mr-2">)
+        lines << %(          <input type="radio" id="#{id}" name="#{name}" value="#{escape(opt['value'])}"#{req} class="mr-2">)
         lines << %(          <label for="#{id}">#{escape(opt['label'])}</label>)
         lines << '        </div>'
       end
@@ -112,19 +113,19 @@ module V7CMS
       req = field.required? ? ' required' : ''
       lines = []
       lines << '      <div class="flex items-center">'
-      lines << %(        <input type="checkbox" id="field_#{field.name}" name="#{field.name}" value="true"#{req} class="mr-2">)
-      lines << %(        <label for="field_#{field.name}">#{escape(field.label)}</label>)
+      lines << %(        <input type="checkbox" id="field_#{escape(field.name)}" name="#{escape(field.name)}" value="true"#{req} class="mr-2">)
+      lines << %(        <label for="field_#{escape(field.name)}">#{escape(field.label)}</label>)
       lines << '      </div>'
       lines.join("\n")
     end
 
     def render_hidden(field)
       value = field.parsed_validation_rules['value'] || ''
-      %(    <input type="hidden" name="#{field.name}" value="#{escape(value)}">)
+      %(    <input type="hidden" name="#{escape(field.name)}" value="#{escape(value)}">)
     end
 
     def common_attrs(field)
-      attrs = %( id="field_#{field.name}" name="#{field.name}")
+      attrs = %( id="field_#{escape(field.name)}" name="#{escape(field.name)}")
       attrs << %( placeholder="#{escape(field.placeholder)}") if field.placeholder.present?
       attrs << ' required' if field.required?
       attrs
