@@ -2805,9 +2805,13 @@ module V7CMS
     # dropped, entities decoded, whitespace (including non-breaking spaces)
     # collapsed, then cut to length characters. Cutting after decoding means
     # an entity is never split. The layout escapes the result when printing.
+    # A space goes in at each block tag and line break, so "<p>One</p><p>Two</p>"
+    # reads "One Two"; inline tags such as <em> do not split a word.
     def plain_text_excerpt(html, length = 151)
       text = html.to_s.gsub(/\[form:[a-z0-9-]+\]/, '')
       return '' if text.strip.empty?
+
+      text = text.gsub(%r{<(?=/?(?:p|div|br|li|ul|ol|h[1-6]|blockquote|pre|hr|tr|td|th|table|figure|figcaption|section|article)\b)}i, ' <')
 
       Nokogiri::HTML.fragment(text).text.gsub(/[[:space:]]+/, ' ').strip[0, length]
     end

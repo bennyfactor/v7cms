@@ -42,6 +42,16 @@ RSpec.describe 'Plain text printed into the public pages', type: :request do
       expect(last_response.body).to include('Tom &amp; Jerry')
       expect(last_response.body).not_to include('Tom & Jerry')
     end
+
+    it "keeps words apart across paragraphs and line breaks in the #{layout} layout's excerpts" do
+      V7CMS::Setting.instance.update!(layout_homepage: layout)
+      content = '<p>One</p><p>Two<br>Three</p><ul><li>Four</li><li>Fi<em>v</em>e</li></ul>'
+      4.times { |n| V7CMS::Post.create!(title: "Post #{n}", slug: "post-#{n}", content: content).publish! }
+
+      get '/'
+
+      expect(last_response.body).to include('One Two Three Four Five')
+    end
   end
 
   describe 'a date format setting that contains markup' do
