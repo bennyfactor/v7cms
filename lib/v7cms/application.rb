@@ -285,7 +285,7 @@ module V7CMS
 
     # Homepage - list all published posts
     get '/' do
-      @posts = V7CMS::Post.published.recent
+      @posts = published_list_items(V7CMS::Post.published.recent)
       @title = 'v7cms'
       erb :index
     end
@@ -353,7 +353,7 @@ module V7CMS
 
       # Check if page uses a layout template (blog_grid, blog_list, etc.)
       if @page.uses_layout_template?
-        @items = @page.items_for_display
+        @items = published_list_items(@page.items_for_display)
         @posts = @items  # Backward compatibility until templates are updated
         @settings = V7CMS::Setting.instance  # Required for layout templates
         erb :"layouts/homepage/_#{@page.page_type}", layout: :layout
@@ -2347,7 +2347,7 @@ module V7CMS
       prepare_page_view(@page)
 
       if @page.uses_layout_template?
-        @items = @page.items_for_display
+        @items = published_list_items(@page.items_for_display)
         @posts = @items
         @settings = V7CMS::Setting.instance
         erb :"layouts/homepage/_#{@page.page_type}", layout: :layout
@@ -2814,6 +2814,29 @@ module V7CMS
       text = text.gsub(%r{<(?=/?(?:p|div|br|li|ul|ol|h[1-6]|blockquote|pre|hr|tr|td|th|table|figure|figcaption|section|article)\b)}i, ' <')
 
       Nokogiri::HTML.fragment(text).text.gsub(/[[:space:]]+/, ' ').strip[0, length]
+    end
+
+    # Items for a public list, showing what is published: title and content
+    # come from each item's published version. Marked read-only because the
+    # in-memory values no longer match the row. Slug, dates and the hero image
+    # are not versioned and stay live.
+    def published_list_items(items)
+      items.includes(:published_version).map do |item|
+        version = item.published_version
+        item.assign_attributes(title: version.title, content: version.content) if version
+        item.readonly!
+        item
+      end
+    end
+
+    # Path of an item in a public list: posts live at /posts/<slug>, pages at
+    # /pages/<full slug path>.
+    def list_item_path(item)
+      if item.is_a?(V7CMS::Post)
+        "/posts/#{h(item.slug)}"
+      else
+        "/pages/#{h(item.full_slug_path.presence || item.slug)}"
+      end
     end
 
     # Sets the view variables for a public page from its published version:

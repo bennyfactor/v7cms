@@ -5,11 +5,11 @@
   <!-- Welcome Header -->
   <header class="mb-20 text-center">
     <h1 class="text-5xl md:text-6xl font-bold text-gray-900 mb-4 leading-tight">
-      <%= h(@page&.title || @settings.welcome_title || @settings.site_title) %>
+      <%= h(@page_title || @settings.welcome_title || @settings.site_title) %>
     </h1>
-    <% if @page&.content.present? %>
+    <% if @page_content.present? %>
       <div class="text-xl md:text-2xl text-gray-600 leading-relaxed max-w-2xl mx-auto">
-        <%= @page.content %>
+        <%= @page_content %>
       </div>
     <% elsif @settings.welcome_subtitle && !@settings.welcome_subtitle.empty? %>
       <p class="text-xl md:text-2xl text-gray-600 leading-relaxed max-w-2xl mx-auto">
@@ -35,7 +35,7 @@
 
           <!-- Post Title -->
           <h2 class="text-4xl md:text-5xl font-bold text-gray-900 mb-6 leading-tight">
-            <a href="/<%= item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= h(item.slug) %>" class="hover:text-gray-700 transition-colors">
+            <a href="<%= list_item_path(item) %>" class="hover:text-gray-700 transition-colors">
               <%= h(item.title) %>
             </a>
           </h2>
@@ -52,7 +52,7 @@
           </div>
 
           <!-- Continue Reading Link -->
-          <a href="/<%= item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= h(item.slug) %>" class="inline-flex items-center text-lg font-medium text-gray-900 hover:text-gray-600 transition-colors group">
+          <a href="<%= list_item_path(item) %>" class="inline-flex items-center text-lg font-medium text-gray-900 hover:text-gray-600 transition-colors group">
             Continue reading
             <svg class="w-5 h-5 ml-2 transform group-hover:translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8l4 4m0 0l-4 4m4-4H3" />
