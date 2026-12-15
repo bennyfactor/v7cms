@@ -620,6 +620,8 @@ module V7CMS
       if post.save
         if data.key?('tag_ids') && data['tag_ids'].is_a?(Array)
           valid_tags = V7CMS::Tag.where(id: data['tag_ids'])
+          # Removing a tag deletes join rows without callbacks, so the list pages are
+          # rebuilt only because the post's own save above was reported.
           post.tags = valid_tags
         end
         status 201
@@ -656,6 +658,8 @@ module V7CMS
       if post.save
         if data.key?('tag_ids') && data['tag_ids'].is_a?(Array)
           valid_tags = V7CMS::Tag.where(id: data['tag_ids'])
+          # Removing a tag deletes join rows without callbacks, so the list pages are
+          # rebuilt only because the post's own save above was reported.
           post.tags = valid_tags
         end
         json({ post: post_json(post) })

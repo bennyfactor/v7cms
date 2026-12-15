@@ -131,7 +131,7 @@ Layout-template pages (`blog_list`, `portfolio`, and so on) and the home page li
 
 During an admin request, changes are collected and built once at the end of the request (`StaticSite.begin_request` / `end_request`). Reordering a menu, which commits one record per item, produces a single rebuild. A build failure is logged and never fails the request.
 
-`rake v7cms:build` runs a full build and also prunes: it deletes `public/index.html` and any `index.html` under `public/posts` and `public/pages` that does not belong to the home page, a published post or a published page, including files placed there by hand. Run it on every deploy. It exits 1 if any path fails to build. `rake v7cms:regenerate` runs the same build and prints the same output, but only warns about failures and exits 0, so deploy scripts that chain it between `db:migrate` and a restart keep going. Both tasks load the project's `.env` before building, whatever `RACK_ENV` is.
+`rake v7cms:build` runs a full build and also prunes: it deletes any owned file (`public/index.html`, or an `index.html` under `public/posts/` or `public/pages/`) that no current output corresponds to, including files placed there by hand. Run it on every deploy. It exits 1 if any path fails to build. `rake v7cms:regenerate` runs the same build and prints the same output, but only warns about failures and exits 0, so deploy scripts that chain it between `db:migrate` and a restart keep going. Both tasks load the project's `.env` before building, whatever `RACK_ENV` is.
 
 The footer copyright year is built in as fallback text inside `<span data-current-year>`, and a small inline script replaces it with the browser's current year, so built pages do not freeze it.
 

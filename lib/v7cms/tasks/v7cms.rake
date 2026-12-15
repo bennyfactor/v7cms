@@ -114,8 +114,9 @@ namespace :v7cms do
         # Generated files
         public/css/output.css
         public/css/theme.css
-        public/posts/*.html
-        public/pages/*.html
+        public/index.html
+        public/posts/
+        public/pages/
         .htaccess
 
         # Ruby/Bundler
