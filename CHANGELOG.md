@@ -5,6 +5,12 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2] - 2026-12-15
+
+### Fixed
+- The home page and list pages show only published content: a saved draft edit of a published post or child page no longer appears in the lists until it is published. The title and intro of a list page also come from its published version
+- Links to child pages in a list use the page's full path (/pages/parent/child) instead of just its last segment
+
 ## [0.4.1] - 2026-12-13
 
 ### Fixed
