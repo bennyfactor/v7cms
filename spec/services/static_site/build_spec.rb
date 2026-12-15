@@ -150,21 +150,19 @@ RSpec.describe V7CMS::StaticSite do
     it 'renders the home page once when the first render creates the Setting and Theme rows' do
       expect(V7CMS::Setting.count).to eq(0)
       expect(V7CMS::Theme.count).to eq(0)
-      allow(renderer).to receive(:render).and_call_original
+      expect(renderer).to receive(:render).with('/').once.and_call_original
+      allow(renderer).to receive(:render).with(a_string_starting_with('/pages/')).and_call_original
+      allow(renderer).to receive(:render).with(a_string_starting_with('/posts/')).and_call_original
 
       described_class.build_all
-
-      expect(renderer).to have_received(:render).with('/').once
     end
 
     it 'does not leave the building flag set, so a later change still builds' do
       described_class.build_all
       described_class.build(['/'])
-      allow(described_class).to receive(:run_build).and_call_original
+      expect(described_class).to receive(:run_build).and_call_original
 
       described_class.changed(V7CMS::Post.new(title: 'x', slug: 'x'))
-
-      expect(described_class).to have_received(:run_build)
     end
 
     # A file left over from before the build started.

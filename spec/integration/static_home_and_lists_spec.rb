@@ -213,6 +213,38 @@ RSpec.describe 'Static home page and list pages', type: :request do
       expect_built_to_match_dynamic
     end
 
+    it 'follows a theme change (the header style classes)' do
+      before = built('index.html')
+
+      V7CMS::Theme.instance.update!(header_style: 'prominent')
+
+      expect(built('index.html')).not_to eq(before)
+      expect(built('index.html')).to include('py-8', 'text-3xl')
+      expect_built_to_match_dynamic
+    end
+
+    it 'shows a new header menu item' do
+      expect_neither('Fresh link')
+
+      menu = V7CMS::Menu.create!(name: 'Main', location: 'header')
+      menu.menu_items.create!(label: 'Fresh link', link_type: 'custom', url: '/fresh')
+
+      expect_both('Fresh link')
+      expect_built_to_match_dynamic
+    end
+
+    it 'shows a changed field label of a form embedded in a layout page' do
+      form = V7CMS::Form.create!(name: 'Contact', slug: 'contact', published: true)
+      field = form.form_fields.create!(field_type: 'text', name: 'name', label: 'Old label', position: 0)
+      publish_blog(title: 'Reach', slug: 'reach', content: '<p>Write</p>[form:contact]')
+      expect(built('pages/reach/index.html')).to include('Old label')
+
+      field.update!(label: 'New label')
+
+      expect(built('pages/reach/index.html')).to include('New label')
+      expect(built('pages/reach/index.html')).to eq(dynamic('/pages/reach'))
+    end
+
     it 'removes the layout page file when the page is unpublished, and keeps the home page' do
       V7CMS::Page.find_by!(slug: 'blog').unpublish!
 

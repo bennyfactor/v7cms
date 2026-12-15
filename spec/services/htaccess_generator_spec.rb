@@ -95,14 +95,14 @@ RSpec.describe HtaccessGenerator do
     end
 
     it 'makes browsers revalidate built HTML files' do
-      block = template[/<FilesMatch "\\\.html\$">.*?<\/FilesMatch>/m]
+      block = template[%r{<FilesMatch "\\\.html\$">.*?</FilesMatch>}m]
 
       expect(block).to include('Header set Cache-Control "no-cache"')
       expect(block).not_to include('max-age')
     end
 
     it 'keeps the one hour cache for theme.css' do
-      expect(template[/<Files "theme\.css">.*?<\/Files>/m]).to include('max-age=3600')
+      expect(template[%r{<Files "theme\.css">.*?</Files>}m]).to include('max-age=3600')
     end
 
     it 'disables caching for FCGI responses via rewrite rule env var' do
