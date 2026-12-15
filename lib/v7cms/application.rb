@@ -848,7 +848,7 @@ module V7CMS
       case preview_page
       when '/'
         # Homepage
-        @posts = V7CMS::Post.published.recent.limit(5)
+        @posts = published_list_items(V7CMS::Post.published.recent.limit(5))
         @title = 'Theme Preview - Home'
         erb :index
       when %r{^/posts/(.+)$}
@@ -879,7 +879,7 @@ module V7CMS
         end
       else
         # Default to homepage for unknown paths
-        @posts = V7CMS::Post.published.recent.limit(5)
+        @posts = published_list_items(V7CMS::Post.published.recent.limit(5))
         @title = 'Theme Preview - Home'
         erb :index
       end

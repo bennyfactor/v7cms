@@ -292,6 +292,17 @@ RSpec.describe 'Theme Routes' do
       expect(last_response.body).not_to include('Draft body')
     end
 
+    it 'lists the published title of a post on the home preview and not later draft edits' do
+      post = V7CMS::Post.create!(title: 'Published list title', slug: 'hello', content: '<p>Published list body</p>')
+      post.publish!
+      post.update!(title: 'Draft list title', content: '<p>Draft list body</p>')
+
+      get '/api/theme/preview'
+
+      expect(last_response.body).to include('Published list title', 'Published list body')
+      expect(last_response.body).not_to include('Draft list title', 'Draft list body')
+    end
+
     it 'shows the published content of a post and not later draft edits' do
       post = V7CMS::Post.create!(title: 'Post Title', slug: 'hello', content: '<p>Published post body</p>')
       post.publish!
