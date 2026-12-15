@@ -73,21 +73,45 @@ RSpec.describe V7CMS::StaticSite::Writer do
         .to raise_error(described_class::UnsafePath)
     end
 
-    it 'refuses to write outside the directories the builder owns' do
-      expect { described_class.write('index.html', 'x') }.to raise_error(described_class::UnsafePath)
-      expect { described_class.write('css/x.css', 'x') }.to raise_error(described_class::UnsafePath)
-      expect(File.exist?(File.join(root, 'index.html'))).to be(false)
+    it 'writes the root index.html' do
+      described_class.write('index.html', 'home')
+
+      expect(File.read(File.join(root, 'index.html'))).to eq('home')
+      expect(Dir.children(root)).to eq(['index.html'])
     end
 
-    it 'refuses to delete outside the directories the builder owns' do
-      File.write(File.join(root, 'index.html'), 'keep')
+    it 'refuses to write outside the files and directories the builder owns' do
+      ['admin/index.html', 'js/x.js', 'css/x.css', 'other.html', '../index.html', 'index.html/x', './other.html'].each do |path|
+        expect { described_class.write(path, 'x') }.to raise_error(described_class::UnsafePath), "expected #{path} refused"
+      end
+      expect(Dir.children(root)).to be_empty
+    end
 
+    it 'refuses to delete outside the files and directories the builder owns' do
+      FileUtils.mkdir_p(File.join(root, 'admin'))
+      File.write(File.join(root, 'admin/index.html'), 'keep')
+      File.write(File.join(root, 'other.html'), 'keep')
+
+      expect { described_class.delete('admin/index.html') }.to raise_error(described_class::UnsafePath)
+      expect { described_class.delete('other.html') }.to raise_error(described_class::UnsafePath)
+      expect(File.exist?(File.join(root, 'admin/index.html'))).to be(true)
+      expect(File.exist?(File.join(root, 'other.html'))).to be(true)
+    end
+
+    it 'refuses index.html when it is a symlink' do
+      victim = File.join(Dir.mktmpdir('v7cms_victim'), 'victim')
+      File.write(victim, 'original')
+      File.symlink(victim, File.join(root, 'index.html'))
+
+      expect { described_class.write('index.html', 'new') }.to raise_error(described_class::UnsafePath)
       expect { described_class.delete('index.html') }.to raise_error(described_class::UnsafePath)
-      expect(File.exist?(File.join(root, 'index.html'))).to be(true)
+      expect(File.read(victim)).to eq('original')
+    ensure
+      FileUtils.rm_rf(File.dirname(victim))
     end
 
     it 'refuses a path that only looks like it is inside an owned directory' do
-      expect { described_class.write('posts/../index.html', 'x') }.to raise_error(described_class::UnsafePath)
+      expect { described_class.write('posts/../other.html', 'x') }.to raise_error(described_class::UnsafePath)
       expect { described_class.write('postscript/index.html', 'x') }.to raise_error(described_class::UnsafePath)
     end
 
@@ -143,6 +167,15 @@ RSpec.describe V7CMS::StaticSite::Writer do
 
       expect(Dir.exist?(File.join(root, 'posts/x'))).to be(false)
       expect(Dir.exist?(File.join(root, 'posts'))).to be(true)
+    end
+
+    it 'deletes the root index.html and keeps the root directory' do
+      described_class.write('index.html', 'home')
+
+      described_class.delete('index.html')
+
+      expect(File.exist?(File.join(root, 'index.html'))).to be(false)
+      expect(Dir.exist?(root)).to be(true)
     end
 
     it 'is a no-op for a missing file' do

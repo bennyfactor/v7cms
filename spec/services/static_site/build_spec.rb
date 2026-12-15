@@ -112,7 +112,7 @@ RSpec.describe V7CMS::StaticSite do
 
       result = described_class.build_all
 
-      expect(result[:built]).to eq(['/posts/a'])
+      expect(result[:built]).to contain_exactly('/', '/posts/a')
       expect(Dir.glob('posts/*/index.html', base: root)).to eq(['posts/a/index.html'])
       expect(File.read(File.join(root, 'posts/a/index.html'))).to include('content of a')
     end
@@ -150,6 +150,14 @@ RSpec.describe V7CMS::StaticSite do
     # A file left over from before the build started.
     def write_stale(relative)
       writer.write(relative, 'stale')
+    end
+
+    # The first render creates the Setting and Theme rows, which reports a
+    # change and starts a nested full build that would prune the stale files
+    # before the build under test does. Create them up front.
+    before do
+      V7CMS::Setting.instance
+      V7CMS::Theme.instance
     end
 
     it 'builds every manifest path and prunes files that belong to nothing' do

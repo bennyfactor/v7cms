@@ -49,8 +49,9 @@ module V7CMS
         target = File.expand_path(relative_path, root)
         raise UnsafePath, "#{relative_path} is outside #{root}" unless target.start_with?(root + File::SEPARATOR)
 
-        owned = Manifest::OWNED_DIRS.any? { |dir| target.start_with?(File.join(root, dir) + File::SEPARATOR) }
-        raise UnsafePath, "#{relative_path} is not under #{Manifest::OWNED_DIRS.join(' or ')}" unless owned
+        owned = target == File.join(root, Manifest::ROOT_FILE) ||
+                Manifest::OWNED_DIRS.any? { |dir| target.start_with?(File.join(root, dir) + File::SEPARATOR) }
+        raise UnsafePath, "#{relative_path} is not #{Manifest::ROOT_FILE} or under #{Manifest::OWNED_DIRS.join(' or ')}" unless owned
 
         check = target
         while check != root

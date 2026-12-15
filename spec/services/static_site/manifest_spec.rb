@@ -9,8 +9,11 @@ RSpec.describe V7CMS::StaticSite::Manifest do
       expect(described_class.file_for('/pages/a/b')).to eq('pages/a/b/index.html')
     end
 
+    it 'maps the home page to the root index file' do
+      expect(described_class.file_for('/')).to eq('index.html')
+    end
+
     it 'returns nil for paths this section does not build' do
-      expect(described_class.file_for('/')).to be_nil
       expect(described_class.file_for('/feed/rss')).to be_nil
       expect(described_class.file_for('/about')).to be_nil
     end
@@ -35,7 +38,7 @@ RSpec.describe V7CMS::StaticSite::Manifest do
   end
 
   describe '.paths' do
-    it 'lists published posts and published standard pages only' do
+    it 'lists the home page, published posts, and published pages including layout pages' do
       V7CMS::Post.create!(title: 'Live', slug: 'live', content: 'x').publish!
       V7CMS::Post.create!(title: 'Draft', slug: 'draft', content: 'x')
       parent = V7CMS::Page.create!(title: 'Parent', slug: 'parent', content: 'x')
@@ -43,14 +46,24 @@ RSpec.describe V7CMS::StaticSite::Manifest do
       V7CMS::Page.create!(title: 'Child', slug: 'child', content: 'x', parent: parent).publish!
       V7CMS::Page.create!(title: 'Blog', slug: 'blog', content: 'x', page_type: 'blog_list').publish!
 
-      expect(described_class.paths).to contain_exactly('/posts/live', '/pages/parent', '/pages/parent/child')
+      expect(described_class.paths).to contain_exactly('/', '/posts/live', '/pages/parent', '/pages/parent/child', '/pages/blog')
+    end
+
+    it 'lists the home page even when the site is empty' do
+      expect(described_class.paths).to eq(['/'])
+    end
+
+    it 'leaves out an unpublished layout page' do
+      V7CMS::Page.create!(title: 'Blog', slug: 'blog', content: 'x', page_type: 'blog_list')
+
+      expect(described_class.paths).to eq(['/'])
     end
 
     it 'leaves out paths that cannot be built' do
       V7CMS::Post.create!(title: 'Dots', slug: 'a.b', content: 'x').publish!
       V7CMS::Post.create!(title: 'Fine', slug: 'fine', content: 'x').publish!
 
-      expect(described_class.paths).to eq(['/posts/fine'])
+      expect(described_class.paths).to contain_exactly('/', '/posts/fine')
     end
   end
 end

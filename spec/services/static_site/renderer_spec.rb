@@ -58,6 +58,14 @@ RSpec.describe V7CMS::StaticSite::Renderer do
   end
 
   describe 'path encoding' do
+    # The first render creates the Setting and Theme rows, which reports a
+    # change and starts a nested build that renders '/'. Create them first so
+    # the only render is the one under test.
+    before do
+      V7CMS::Setting.instance
+      V7CMS::Theme.instance
+    end
+
     def path_info_seen_for(path)
       seen = nil
       allow(V7CMS::Application).to receive(:new!).and_wrap_original do |original, *args|
