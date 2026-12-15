@@ -3,11 +3,11 @@
 <div class="bg-gradient-to-br from-blue-50 to-indigo-100 dark:from-gray-800 dark:to-gray-900 py-20 md:py-32">
   <div class="max-w-4xl mx-auto px-4 text-center">
     <h1 class="text-4xl md:text-6xl font-bold text-gray-900 dark:text-white mb-6">
-      <%= h(@page&.title || @settings.welcome_title) %>
+      <%= h(@page_title || @settings.welcome_title) %>
     </h1>
-    <% if @page&.content.present? %>
+    <% if @page_content.present? %>
     <div class="text-xl md:text-2xl text-gray-600 dark:text-gray-300 mb-8 max-w-2xl mx-auto">
-      <%= @page.content %>
+      <%= @page_content %>
     </div>
     <% elsif @settings.welcome_subtitle.present? %>
     <p class="text-xl md:text-2xl text-gray-600 dark:text-gray-300 mb-8 max-w-2xl mx-auto">
@@ -68,7 +68,7 @@
           <article class="bg-white dark:bg-gray-800 rounded-lg shadow-md hover:shadow-xl transition-shadow duration-200 overflow-hidden">
             <div class="p-6">
               <h3 class="text-xl font-bold text-gray-900 dark:text-white mb-3">
-                <a href="/<%= item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= h(item.slug) %>" class="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
+                <a href="<%= list_item_path(item) %>" class="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
                   <%= h(item.title) %>
                 </a>
               </h3>
@@ -81,7 +81,7 @@
                 <%= h(plain_text_excerpt(item.content, 151)) %>...
               </div>
 
-              <a href="/<%= item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= h(item.slug) %>" class="inline-flex items-center text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 font-medium transition-colors">
+              <a href="<%= list_item_path(item) %>" class="inline-flex items-center text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 font-medium transition-colors">
                 Read More
                 <svg class="w-4 h-4 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>

@@ -2,9 +2,9 @@
 <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
   <!-- Welcome Header -->
   <div class="text-center mb-12">
-    <h1 class="text-4xl font-bold text-gray-900 mb-4"><%= h(@page&.title || @settings.welcome_title) %></h1>
-    <% if @page&.content.present? %>
-    <div class="text-xl text-gray-600 max-w-3xl mx-auto"><%= @page.content %></div>
+    <h1 class="text-4xl font-bold text-gray-900 mb-4"><%= h(@page_title || @settings.welcome_title) %></h1>
+    <% if @page_content.present? %>
+    <div class="text-xl text-gray-600 max-w-3xl mx-auto"><%= @page_content %></div>
     <% elsif @settings.welcome_subtitle.present? %>
     <p class="text-xl text-gray-600 max-w-3xl mx-auto"><%= h(@settings.welcome_subtitle) %></p>
     <% end %>
@@ -24,7 +24,7 @@
   <% else %>
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
       <% items.each do |item| %>
-        <a href="/<%= item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= h(item.slug) %>" class="group block relative overflow-hidden rounded-lg shadow-lg hover:shadow-2xl transition-shadow duration-300">
+        <a href="<%= list_item_path(item) %>" class="group block relative overflow-hidden rounded-lg shadow-lg hover:shadow-2xl transition-shadow duration-300">
           <!-- Image Container with Aspect Ratio -->
           <div class="relative aspect-video bg-gradient-to-br from-blue-400 via-purple-500 to-pink-500 overflow-hidden">
             <% if item.respond_to?(:hero_image_url) && item.hero_image_url.present? %>

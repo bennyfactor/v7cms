@@ -1,5 +1,7 @@
 module V7CMS
   class Tag < ActiveRecord::Base
+    include V7CMS::StaticSiteTracked
+
     has_many :post_tags, class_name: 'V7CMS::PostTag', dependent: :destroy
     has_many :posts, through: :post_tags, class_name: 'V7CMS::Post'
 

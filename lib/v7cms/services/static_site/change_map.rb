@@ -5,6 +5,11 @@ module V7CMS
     # Decides which built files a changed record affects. The rules are
     # coarse on purpose: a full rebuild of a small site is cheap, and a stale
     # page is worse than a redundant write.
+    #
+    # Settings, themes, menus, forms and pages change every built file. A post
+    # changes its own page and the list paths (the home page and every
+    # published layout page), because lists show posts. A tag or post tag
+    # changes only the list paths. A comment changes only its post's page.
     module ChangeMap
       SITE_WIDE = %w[
         V7CMS::Setting V7CMS::Theme V7CMS::Menu V7CMS::MenuItem
@@ -16,6 +21,7 @@ module V7CMS
       def paths_for(record)
         return :all if SITE_WIDE.include?(record.class.name)
         return post_paths(record) if record.is_a?(V7CMS::Post)
+        return list_paths if record.is_a?(V7CMS::Tag) || record.is_a?(V7CMS::PostTag)
         return comment_paths(record) if record.is_a?(V7CMS::Comment)
 
         []
@@ -32,12 +38,19 @@ module V7CMS
         V7CMS::Post.where(id: ids).map { |post| "/posts/#{post.slug}" }.uniq.select { |path| Manifest.file_for(path) }
       end
 
+      # The home page and every published page that uses a layout template.
+      # Paths the builder cannot write are dropped.
+      def list_paths
+        pages = V7CMS::Page.published.select(&:uses_layout_template?).map { |page| "/pages/#{page.full_slug_path}" }
+        ['/', *pages].select { |path| Manifest.file_for(path) }
+      end
+
       def post_paths(post)
         return :all if V7CMS::MenuItem.exists?(linkable_type: 'V7CMS::Post', linkable_id: post.id)
 
         slugs = [post.slug, *post.static_stale_slugs]
         slugs << post.previous_changes['slug'].first if post.previous_changes.key?('slug')
-        slugs.compact.uniq.map { |slug| "/posts/#{slug}" }
+        slugs.compact.uniq.map { |slug| "/posts/#{slug}" } + list_paths
       end
     end
   end

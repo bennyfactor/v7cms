@@ -67,14 +67,42 @@ RSpec.describe HtaccessGenerator do
       expect(template).to include('RewriteRule ^pages/([a-z0-9-]+(/[a-z0-9-]+)*)/?$ /public/pages/$1/index.html [L]')
     end
 
+    it 'serves the pre-built home page before the FastCGI root rule' do
+      lines = template.lines.map(&:chomp)
+      home = lines.index('RewriteCond %{QUERY_STRING} ^$')
+
+      expect(home).not_to be_nil
+      expect(lines[home, 3]).to eq(['RewriteCond %{QUERY_STRING} ^$',
+                                    'RewriteCond %{DOCUMENT_ROOT}/public/index.html -f',
+                                    'RewriteRule ^$ /public/index.html [L]',])
+      expect(home).to be < lines.index('RewriteRule ^$ /index.fcgi/ [QSA,E=is_fcgi_request:1,L]')
+    end
+
+    it 'puts the pre-built home page rules in the generated file, in order, before the FastCGI root rule' do
+      HtaccessGenerator.generate
+      lines = File.read(output_path).lines.map(&:chomp)
+      home = lines.index('RewriteCond %{QUERY_STRING} ^$')
+
+      expect(lines[home, 3]).to eq(['RewriteCond %{QUERY_STRING} ^$',
+                                    'RewriteCond %{DOCUMENT_ROOT}/public/index.html -f',
+                                    'RewriteRule ^$ /public/index.html [L]',])
+      expect(home).to be < lines.index('RewriteRule ^$ /index.fcgi/ [QSA,E=is_fcgi_request:1,L]')
+    end
+
     it 'sets long cache for static asset file types' do
       expect(template).to match(/FilesMatch.*js\|css\|wasm/)
       expect(template).to include('max-age=2592000')
     end
 
-    it 'sets short cache for HTML files' do
-      expect(template).to match(/FilesMatch.*\\\.html/)
-      expect(template).to include('max-age=3600')
+    it 'makes browsers revalidate built HTML files' do
+      block = template[%r{<FilesMatch "\\\.html\$">.*?</FilesMatch>}m]
+
+      expect(block).to include('Header set Cache-Control "no-cache"')
+      expect(block).not_to include('max-age')
+    end
+
+    it 'keeps the one hour cache for theme.css' do
+      expect(template[%r{<Files "theme\.css">.*?</Files>}m]).to include('max-age=3600')
     end
 
     it 'disables caching for FCGI responses via rewrite rule env var' do

@@ -3,9 +3,9 @@
 <div class="container mx-auto px-4 py-8">
   <!-- Welcome Section -->
   <div class="text-center mb-12">
-    <h1 class="text-4xl md:text-5xl font-bold mb-4"><%= h(@page&.title || @settings.welcome_title) %></h1>
-    <% if @page&.content.present? %>
-    <div class="text-xl text-gray-600"><%= @page.content %></div>
+    <h1 class="text-4xl md:text-5xl font-bold mb-4"><%= h(@page_title || @settings.welcome_title) %></h1>
+    <% if @page_content.present? %>
+    <div class="text-xl text-gray-600"><%= @page_content %></div>
     <% elsif @settings.welcome_subtitle.present? %>
     <p class="text-xl text-gray-600"><%= h(@settings.welcome_subtitle) %></p>
     <% end %>
@@ -22,7 +22,7 @@
       <!-- Large Featured Post (Left 50%) -->
       <% featured_item = items.first %>
       <article class="lg:w-1/2 bg-white rounded-lg shadow-lg overflow-hidden hover:shadow-xl transition-shadow">
-        <a href="/<%= featured_item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= h(featured_item.slug) %>" class="block">
+        <a href="<%= list_item_path(featured_item) %>" class="block">
           <% if featured_item.respond_to?(:hero_image_url) && featured_item.hero_image_url.present? %>
           <img src="<%= h(featured_item.hero_image_url) %>"
                alt="<%= h(featured_item.title) %>"
@@ -59,7 +59,7 @@
         <% items[1..2].each_with_index do |item, index| %>
           <% if item %>
             <article class="bg-white rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow flex flex-col sm:flex-row h-full">
-              <a href="/<%= item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= h(item.slug) %>" class="block sm:w-2/5">
+              <a href="<%= list_item_path(item) %>" class="block sm:w-2/5">
                 <% if item.respond_to?(:hero_image_url) && item.hero_image_url.present? %>
                 <img src="<%= h(item.hero_image_url) %>"
                      alt="<%= h(item.title) %>"
@@ -77,7 +77,7 @@
                   <div class="text-xs text-gray-500 mb-2">
                     <%= h(item.created_at.strftime(@settings.date_format)) %>
                   </div>
-                  <a href="/<%= item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= h(item.slug) %>">
+                  <a href="<%= list_item_path(item) %>">
                     <h3 class="text-xl font-bold mb-2 hover:text-blue-600 transition-colors line-clamp-2">
                       <%= h(item.title) %>
                     </h3>
@@ -87,7 +87,7 @@
                     <%= h(excerpt) %><%= excerpt.split(/\s+/).length >= 15 ? '...' : '' %>
                   </p>
                 </div>
-                <a href="/<%= item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= h(item.slug) %>" class="text-blue-600 text-sm font-medium hover:text-blue-700 mt-2">
+                <a href="<%= list_item_path(item) %>" class="text-blue-600 text-sm font-medium hover:text-blue-700 mt-2">
                   Read more &rarr;
                 </a>
               </div>
@@ -102,7 +102,7 @@
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         <% items[3..-1].each_with_index do |item, index| %>
           <article class="bg-white rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow flex flex-col">
-            <a href="/<%= item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= h(item.slug) %>" class="block">
+            <a href="<%= list_item_path(item) %>" class="block">
               <% if item.respond_to?(:hero_image_url) && item.hero_image_url.present? %>
               <img src="<%= h(item.hero_image_url) %>"
                    alt="<%= h(item.title) %>"
@@ -119,7 +119,7 @@
               <div class="text-sm text-gray-500 mb-2">
                 <%= h(item.created_at.strftime(@settings.date_format)) %>
               </div>
-              <a href="/<%= item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= h(item.slug) %>">
+              <a href="<%= list_item_path(item) %>">
                 <h3 class="text-xl font-bold mb-3 hover:text-blue-600 transition-colors">
                   <%= h(item.title) %>
                 </h3>
@@ -128,7 +128,7 @@
               <p class="text-gray-600 mb-4 flex-grow">
                 <%= h(excerpt) %><%= excerpt.split(/\s+/).length >= 20 ? '...' : '' %>
               </p>
-              <a href="/<%= item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= h(item.slug) %>" class="text-blue-600 font-medium hover:text-blue-700">
+              <a href="<%= list_item_path(item) %>" class="text-blue-600 font-medium hover:text-blue-700">
                 Read more &rarr;
               </a>
             </div>

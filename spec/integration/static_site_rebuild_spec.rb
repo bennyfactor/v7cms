@@ -30,12 +30,12 @@ RSpec.describe 'Static files follow the data', type: :request do
   end
 
   ['..', '.htaccess', 'a?b', 'a.b'].each do |slug|
-    it "writes nothing outside posts/ when a post has the slug #{slug.inspect}" do
+    it "writes only the home page when a post has the slug #{slug.inspect}" do
       expect { publish_post(slug: slug) }.not_to raise_error
 
-      expect(File.exist?(file('index.html'))).to be(false)
       written = Dir.glob('**/*', File::FNM_DOTMATCH, base: root).reject { |f| f.end_with?('.') }
-      expect(written - ['.static-build.lock']).to eq([])
+      expect(written - ['.static-build.lock']).to eq(['index.html'])
+      expect(File.read(file('index.html'))).to eq(V7CMS::StaticSite::Renderer.render('/').body)
     end
   end
 
@@ -167,11 +167,11 @@ RSpec.describe 'Static files follow the data', type: :request do
     expect(File.read(file('pages/reach/index.html'))).not_to include('data-form-slug="contact"')
   end
 
-  it 'never leaves a file for a layout-template page' do
+  it 'builds a layout-template page like any other page' do
     publish_post
-    publish_page(title: 'Blog', slug: 'blog', page_type: 'blog_list')
+    publish_page(title: 'Blog', slug: 'blog', page_type: 'blog_list', content_source: 'posts')
 
-    expect(File.exist?(file('pages/blog/index.html'))).to be(false)
+    expect(File.read(file('pages/blog/index.html'))).to include('Hello')
   end
 
   it 'does not publish draft edits' do
@@ -248,15 +248,16 @@ RSpec.describe 'Static files follow the data', type: :request do
     end
   end
 
-  it 'removes the file of a published page converted to a layout page and keeps its child' do
+  it 'rebuilds a published page converted to a layout page and keeps its child' do
     parent = publish_page(title: 'Parent', slug: 'parent')
     publish_page(title: 'Child', slug: 'child', parent: parent)
-    expect(File.exist?(file('pages/parent/index.html'))).to be(true)
+    standard = File.read(file('pages/parent/index.html'))
 
     parent.update!(page_type: 'blog_list')
     parent.publish!
 
-    expect(File.exist?(file('pages/parent/index.html'))).to be(false)
+    get '/pages/parent'
+    expect(File.read(file('pages/parent/index.html'))).to eq(last_response.body).and(satisfy { |html| html != standard })
     expect(File.exist?(file('pages/parent/child/index.html'))).to be(true)
   end
 
