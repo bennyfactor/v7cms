@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.4.2] - 2026-12-15
 
+### Added
+- The home page and the pages that use a layout template (`blog_list`, `blog_grid`, `hero_grid`, `magazine`, `minimal`, `portfolio`, `landing`) are pre-built as files (`public/index.html`, `public/pages/<path>/index.html`) like posts and standard pages, so Apache serves them without starting the app. They rebuild when a post, tag, page, setting, theme, menu or form changes; a comment rebuilds only its post. `rake v7cms:build` prunes `public/index.html` and these files like the others. Nothing else at the top level of `public/` is ever written or deleted
+
+### Changed
+- The generated `.htaccess` has a new rewrite rule before the FastCGI root rule: `/` is served from `public/index.html` when the file exists and the request has no query string, so the admin's theme preview (`/?theme_preview=1&...`) still goes to the app. **Upgrading needs the `.htaccess` regenerated and `rake v7cms:build` run**; until then the home page is served dynamically as before
+- The theme preview in the admin (`/api/theme/preview`) lists the published title and content of posts, like the public home page
+
 ### Fixed
 - The home page and list pages show only published content: a saved draft edit of a published post or child page no longer appears in the lists until it is published. The title and intro of a list page also come from its published version
 - Links to child pages in a list use the page's full path (/pages/parent/child) instead of just its last segment
