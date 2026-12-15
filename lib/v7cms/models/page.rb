@@ -136,8 +136,12 @@ module V7CMS
 
     # Published children in display order, with their published versions
     # loaded so listing them (public_title) does not query once per child.
+    # Ordered by the published title, not the live one: a draft rename must
+    # not reorder a public list or change which children fit under a limit.
     def published_children
-      children.published.ordered.includes(:published_version)
+      children.published.joins(:published_version)
+              .order(:position, V7CMS::ContentVersion.arel_table[:title])
+              .includes(:published_version)
     end
 
     # Check if this page has children

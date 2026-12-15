@@ -81,6 +81,32 @@ RSpec.describe 'Lists show published content only', type: :request do
       expect(last_response.body).to include('Published body')
     end
 
+    context 'with several children and a draft rename of one' do
+      before do
+        child.destroy
+        %w[Alpha Beta].each do |name|
+          V7CMS::Page.create!(title: name, slug: name.downcase, content: 'x', parent: parent).publish!
+        end
+        V7CMS::Page.find_by!(slug: 'alpha').update!(title: 'Zulu')
+      end
+
+      it 'keeps the order of the published titles' do
+        get '/pages/parent'
+
+        expect(last_response.body.index('Alpha')).to be < last_response.body.index('Beta')
+      end
+
+      it 'applies the limit to the published order' do
+        parent.update!(items_limit: 1)
+        parent.publish!
+
+        get '/pages/parent'
+
+        expect(last_response.body).to include('Alpha')
+        expect(last_response.body).not_to include('Beta')
+      end
+    end
+
     it 'links the child by its full path' do
       get '/pages/parent'
 
