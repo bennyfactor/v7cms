@@ -194,6 +194,31 @@ RSpec.describe 'Static home page and list pages', type: :request do
       expect(built('pages/news/index.html')).not_to include('Original title')
     end
 
+    it 'follows a tag removed through the post association, without a save of the post' do
+      publish_blog(title: 'News', slug: 'news', content_filter_tag_id: tag.id)
+      post_record.tags << tag
+      expect(built('pages/news/index.html')).to include('Original title')
+
+      post_record.tags.delete(tag)
+      expect(built('pages/news/index.html')).not_to include('Original title')
+
+      post_record.tags << tag
+      post_record.tags = []
+      expect(built('pages/news/index.html')).not_to include('Original title')
+    end
+
+    it 'keeps the tagged post listed when the removal is rolled back' do
+      publish_blog(title: 'News', slug: 'news', content_filter_tag_id: tag.id)
+      post_record.tags << tag
+
+      ActiveRecord::Base.transaction do
+        post_record.tags.delete(tag)
+        raise ActiveRecord::Rollback
+      end
+
+      expect(built('pages/news/index.html')).to include('Original title')
+    end
+
     it 'lists every post again when the tag a layout page filters by is deleted' do
       publish_blog(title: 'News', slug: 'news', content_filter_tag_id: tag.id)
       expect(built('pages/news/index.html')).not_to include('Original title')

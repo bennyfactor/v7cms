@@ -7,7 +7,12 @@ module V7CMS
 
     has_many :comments, class_name: 'V7CMS::Comment', dependent: :destroy
     has_many :post_tags, class_name: 'V7CMS::PostTag', dependent: :destroy
-    has_many :tags, through: :post_tags, class_name: 'V7CMS::Tag'
+    # Removing a tag through this association (tags.delete, tags.clear,
+    # tags = [...]) deletes the join rows without running PostTag callbacks,
+    # so the post is touched instead: its own commit is then reported and the
+    # lists that filter by the tag are rebuilt.
+    has_many :tags, through: :post_tags, class_name: 'V7CMS::Tag',
+                    after_remove: ->(post, _tag) { post.touch if post.persisted? }
     belongs_to :published_version, class_name: 'V7CMS::ContentVersion', optional: true
 
     validates :title, presence: true
