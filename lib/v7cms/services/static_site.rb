@@ -165,10 +165,16 @@ module V7CMS
         nested_build(&)
       end
 
+      # Marks the build as running so changes made by its own renders (a
+      # Setting or Theme row created on an empty database) are ignored, then
+      # restores the previous value: run_build and flush own the outermost flag.
       def nested_build
         state[:lock_depth] += 1
+        was_building = state[:building]
+        state[:building] = true
         yield
       ensure
+        state[:building] = was_building
         state[:lock_depth] -= 1
       end
 

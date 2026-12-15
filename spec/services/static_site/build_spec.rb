@@ -147,17 +147,29 @@ RSpec.describe V7CMS::StaticSite do
     let(:renderer) { V7CMS::StaticSite::Renderer }
     let(:writer) { V7CMS::StaticSite::Writer }
 
+    it 'renders the home page once when the first render creates the Setting and Theme rows' do
+      expect(V7CMS::Setting.count).to eq(0)
+      expect(V7CMS::Theme.count).to eq(0)
+      allow(renderer).to receive(:render).and_call_original
+
+      described_class.build_all
+
+      expect(renderer).to have_received(:render).with('/').once
+    end
+
+    it 'does not leave the building flag set, so a later change still builds' do
+      described_class.build_all
+      described_class.build(['/'])
+      allow(described_class).to receive(:run_build).and_call_original
+
+      described_class.changed(V7CMS::Post.new(title: 'x', slug: 'x'))
+
+      expect(described_class).to have_received(:run_build)
+    end
+
     # A file left over from before the build started.
     def write_stale(relative)
       writer.write(relative, 'stale')
-    end
-
-    # The first render creates the Setting and Theme rows, which reports a
-    # change and starts a nested full build that would prune the stale files
-    # before the build under test does. Create them up front.
-    before do
-      V7CMS::Setting.instance
-      V7CMS::Theme.instance
     end
 
     it 'builds every manifest path and prunes files that belong to nothing' do
