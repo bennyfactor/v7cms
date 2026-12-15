@@ -35,6 +35,7 @@ RSpec.describe 'Static files follow the data', type: :request do
 
       written = Dir.glob('**/*', File::FNM_DOTMATCH, base: root).reject { |f| f.end_with?('.') }
       expect(written - ['.static-build.lock']).to eq(['index.html'])
+      expect(File.read(file('index.html'))).to eq(V7CMS::StaticSite::Renderer.render('/').body)
     end
   end
 

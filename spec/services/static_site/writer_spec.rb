@@ -110,7 +110,15 @@ RSpec.describe V7CMS::StaticSite::Writer do
       FileUtils.rm_rf(File.dirname(victim))
     end
 
+    it 'refuses a traversal path that resolves to the home page' do
+      %w[posts/../index.html pages/x/../../index.html ./index.html].each do |path|
+        expect { described_class.write(path, 'x') }.to raise_error(described_class::UnsafePath), "expected write(#{path}) refused"
+        expect { described_class.delete(path) }.to raise_error(described_class::UnsafePath), "expected delete(#{path}) refused"
+      end
+    end
+
     it 'refuses a path that only looks like it is inside an owned directory' do
+      expect { described_class.write('posts/../index.html', 'x') }.to raise_error(described_class::UnsafePath)
       expect { described_class.write('posts/../other.html', 'x') }.to raise_error(described_class::UnsafePath)
       expect { described_class.write('postscript/index.html', 'x') }.to raise_error(described_class::UnsafePath)
     end
