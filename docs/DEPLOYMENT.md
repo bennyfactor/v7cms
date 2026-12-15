@@ -590,7 +590,7 @@ curl -H "Accept-Encoding: gzip" -I https://yourdomain.com/
 ### Cache Static Assets
 
 The `.htaccess` file includes cache headers for static assets:
-- Static HTML files: 1 hour cache
+- Built HTML files: revalidated on every load (`no-cache`; Apache answers 304 without starting Ruby)
 - CSS/JS: 1 month cache
 - Images: 1 year cache
 

@@ -152,10 +152,12 @@ RedirectMatch 404 \.(sublime-project|sublime-workspace|code-workspace|iml|idea)$
     Header set Cache-Control "public, max-age=3600"
 </Files>
 
-# Short cache for HTML files (admin SPA, pre-generated posts/pages)
-# 1 hour lets content changes propagate reasonably fast
+# Built HTML files (home page, lists, posts, pages, admin SPA): the browser may
+# store them but must revalidate each time. Apache answers 304 from
+# Last-Modified/ETag without starting Ruby, and a visitor sees a publish on the
+# next load instead of up to an hour later.
 <FilesMatch "\.html$">
-    Header set Cache-Control "public, max-age=3600"
+    Header set Cache-Control "no-cache"
 </FilesMatch>
 
 # No-cache headers for dynamic content served through FastCGI.
