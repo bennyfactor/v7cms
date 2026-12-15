@@ -228,6 +228,12 @@ RewriteRule ^posts/([^/.]+)/?$ /public/posts/$1/index.html [L]
 RewriteCond %{DOCUMENT_ROOT}/public/pages/$1/index.html -f
 RewriteRule ^pages/([a-z0-9-]+(/[a-z0-9-]+)*)/?$ /public/pages/$1/index.html [L]
 
+# Serve the pre-built home page. A request with a query string (the admin's
+# theme preview, for example) still goes to the app.
+RewriteCond %{QUERY_STRING} ^$
+RewriteCond %{DOCUMENT_ROOT}/public/index.html -f
+RewriteRule ^$ /public/index.html [L]
+
 # Root path must be explicitly rewritten so it gets the is_fcgi_request env var
 # (DirectoryIndex would serve index.fcgi without setting it)
 RewriteRule ^$ /index.fcgi/ [QSA,E=is_fcgi_request:1,L]
