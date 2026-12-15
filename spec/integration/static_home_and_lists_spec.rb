@@ -207,6 +207,30 @@ RSpec.describe 'Static home page and list pages', type: :request do
       expect(built('pages/news/index.html')).not_to include('Original title')
     end
 
+    [:clear, :delete_all].each do |bulk_removal|
+      it "follows tags removed with tags.#{bulk_removal}, without a save of the post" do
+        publish_blog(title: 'News', slug: 'news', content_filter_tag_id: tag.id)
+        post_record.tags << tag
+        expect(built('pages/news/index.html')).to include('Original title')
+
+        post_record.tags.public_send(bulk_removal)
+
+        expect(built('pages/news/index.html')).not_to include('Original title')
+      end
+    end
+
+    it 'keeps the tagged post listed when tags.clear is rolled back' do
+      publish_blog(title: 'News', slug: 'news', content_filter_tag_id: tag.id)
+      post_record.tags << tag
+
+      ActiveRecord::Base.transaction do
+        post_record.tags.clear
+        raise ActiveRecord::Rollback
+      end
+
+      expect(built('pages/news/index.html')).to include('Original title')
+    end
+
     it 'keeps the tagged post listed when the removal is rolled back' do
       publish_blog(title: 'News', slug: 'news', content_filter_tag_id: tag.id)
       post_record.tags << tag
