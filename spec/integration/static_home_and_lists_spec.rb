@@ -243,6 +243,47 @@ RSpec.describe 'Static home page and list pages', type: :request do
       expect(built('pages/news/index.html')).to include('Original title')
     end
 
+    it 'follows a post removed through the tag association' do
+      publish_blog(title: 'News', slug: 'news', content_filter_tag_id: tag.id)
+      tag.posts << post_record
+      expect(built('pages/news/index.html')).to include('Original title')
+
+      tag.posts.delete(post_record)
+      expect(built('pages/news/index.html')).not_to include('Original title')
+
+      tag.posts << post_record
+      tag.posts = []
+      expect(built('pages/news/index.html')).not_to include('Original title')
+    end
+
+    [:clear, :delete_all].each do |bulk_removal|
+      it "follows posts removed with tag.posts.#{bulk_removal}" do
+        publish_blog(title: 'News', slug: 'news', content_filter_tag_id: tag.id)
+        tag.posts << post_record
+        expect(built('pages/news/index.html')).to include('Original title')
+
+        tag.posts.public_send(bulk_removal)
+
+        expect(built('pages/news/index.html')).not_to include('Original title')
+      end
+    end
+
+    it 'keeps the tagged post listed when a removal through the tag is rolled back' do
+      publish_blog(title: 'News', slug: 'news', content_filter_tag_id: tag.id)
+      tag.posts << post_record
+
+      ActiveRecord::Base.transaction do
+        tag.posts.clear
+        raise ActiveRecord::Rollback
+      end
+      ActiveRecord::Base.transaction do
+        tag.posts.delete(post_record)
+        raise ActiveRecord::Rollback
+      end
+
+      expect(built('pages/news/index.html')).to include('Original title')
+    end
+
     it 'lists every post again when the tag a layout page filters by is deleted' do
       publish_blog(title: 'News', slug: 'news', content_filter_tag_id: tag.id)
       expect(built('pages/news/index.html')).not_to include('Original title')
