@@ -3,10 +3,10 @@
   <!-- Welcome Section -->
   <div class="text-center mb-12">
     <h1 class="text-3xl sm:text-4xl font-bold text-gray-900 mb-3">
-      <%= h(@page&.title || @settings.welcome_title) %>
+      <%= h(@page_title || @settings.welcome_title) %>
     </h1>
-    <% if @page&.content.present? %>
-    <div class="text-lg text-gray-600 max-w-2xl mx-auto"><%= @page.content %></div>
+    <% if @page_content.present? %>
+    <div class="text-lg text-gray-600 max-w-2xl mx-auto"><%= @page_content %></div>
     <% elsif @settings.welcome_subtitle.present? %>
     <p class="text-lg text-gray-600 max-w-2xl mx-auto">
       <%= h(@settings.welcome_subtitle) %>
@@ -31,7 +31,7 @@
 
     <!-- Hero Post -->
     <article class="mb-12 bg-white rounded-lg shadow-lg overflow-hidden hover:shadow-xl transition-shadow duration-300">
-      <a href="/<%= hero_item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= h(hero_item.slug) %>" class="block group">
+      <a href="<%= list_item_path(hero_item) %>" class="block group">
         <% if hero_item.respond_to?(:hero_image_url) && hero_item.hero_image_url.present? %>
         <img src="<%= h(hero_item.hero_image_url) %>"
              alt="<%= h(hero_item.title) %>"
@@ -72,7 +72,7 @@
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
         <% grid_items.each do |item| %>
           <article class="bg-white rounded-lg shadow-md overflow-hidden hover:shadow-xl transition-shadow duration-300">
-            <a href="/<%= item.is_a?(V7CMS::Post) ? 'posts' : 'pages' %>/<%= h(item.slug) %>" class="block group">
+            <a href="<%= list_item_path(item) %>" class="block group">
               <% if item.respond_to?(:hero_image_url) && item.hero_image_url.present? %>
               <img src="<%= h(item.hero_image_url) %>"
                    alt="<%= h(item.title) %>"

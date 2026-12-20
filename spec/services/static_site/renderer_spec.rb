@@ -63,7 +63,7 @@ RSpec.describe V7CMS::StaticSite::Renderer do
       allow(V7CMS::Application).to receive(:new!).and_wrap_original do |original, *args|
         app = original.call(*args)
         allow(app).to receive(:call).and_wrap_original do |call, env|
-          seen = env['PATH_INFO']
+          seen ||= env['PATH_INFO'] # first call: a nested build may render '/' later
           call.call(env)
         end
         app

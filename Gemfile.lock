@@ -71,7 +71,7 @@ GEM
       concurrent-ruby (~> 1.0)
     image_processing (2.3.0)
     json (2.21.2)
-    jwt (3.3.0)
+    jwt (3.5.0)
       base64
     language_server-protocol (3.17.0.5)
     lint_roller (1.1.0)
@@ -120,7 +120,7 @@ GEM
       rack (>= 1.2, < 4)
       snaky_hash (~> 2.0, >= 2.0.9)
       version_gem (~> 1.1, >= 1.1.17)
-    omniauth (2.4.2)
+    omniauth (2.4.3)
       hashie (>= 3.5.2)
       logger
       rack (>= 2.2.8)

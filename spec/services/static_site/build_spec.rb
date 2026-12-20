@@ -112,7 +112,7 @@ RSpec.describe V7CMS::StaticSite do
 
       result = described_class.build_all
 
-      expect(result[:built]).to eq(['/posts/a'])
+      expect(result[:built]).to contain_exactly('/', '/posts/a')
       expect(Dir.glob('posts/*/index.html', base: root)).to eq(['posts/a/index.html'])
       expect(File.read(File.join(root, 'posts/a/index.html'))).to include('content of a')
     end
@@ -146,6 +146,24 @@ RSpec.describe V7CMS::StaticSite do
   describe '.build_all' do
     let(:renderer) { V7CMS::StaticSite::Renderer }
     let(:writer) { V7CMS::StaticSite::Writer }
+
+    it 'renders the home page once when the first render creates the Setting and Theme rows' do
+      expect(V7CMS::Setting.count).to eq(0)
+      expect(V7CMS::Theme.count).to eq(0)
+      expect(renderer).to receive(:render).with('/').once.and_call_original
+      allow(renderer).to receive(:render).with(a_string_starting_with('/pages/')).and_call_original
+      allow(renderer).to receive(:render).with(a_string_starting_with('/posts/')).and_call_original
+
+      described_class.build_all
+    end
+
+    it 'does not leave the building flag set, so a later change still builds' do
+      described_class.build_all
+      described_class.build(['/'])
+      expect(described_class).to receive(:run_build).and_call_original
+
+      described_class.changed(V7CMS::Post.new(title: 'x', slug: 'x'))
+    end
 
     # A file left over from before the build started.
     def write_stale(relative)

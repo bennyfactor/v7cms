@@ -109,11 +109,11 @@ Custom layouts can be added at `views/layouts/homepage/_name.erb`. A layout that
 
 ## Static Site Builds
 
-Published posts and standard pages are pre-built as static files (`public/posts/<slug>/index.html`, `public/pages/<full_slug_path>/index.html`) so Apache can serve them without starting the Ruby application.
+The home page, published posts and published pages (standard pages and layout-template pages) are pre-built as static files (`public/index.html`, `public/posts/<slug>/index.html`, `public/pages/<full_slug_path>/index.html`) so Apache can serve them without starting the Ruby application.
 
-`V7CMS::StaticSite` builds these files by rendering each public path through the application's own routes, as an anonymous visitor. A built file is therefore exactly what the route returns, and the two cannot drift apart. A 200 response is written to its file; a 404, a 410 or a redirect (301, 302, 307, 308) removes the file, so unpublishing, deleting or redirecting needs no special case. Any other status is logged as a failure and the existing file is kept. Writes go to a unique temporary file and are renamed into place, and paths are checked to stay inside `public/posts` or `public/pages`.
+`V7CMS::StaticSite` builds these files by rendering each public path through the application's own routes, as an anonymous visitor. A built file is therefore exactly what the route returns, and the two cannot drift apart. A 200 response is written to its file; a 404, a 410 or a redirect (301, 302, 307, 308) removes the file, so unpublishing, deleting or redirecting needs no special case. Any other status is logged as a failure and the existing file is kept. Writes go to a unique temporary file and are renamed into place, and paths are checked to stay inside `public/posts` or `public/pages`, or to be `public/index.html` itself. Nothing else at the top level of `public/` (`admin/`, `js/`, `css/`, `patterns/`) is ever written or deleted.
 
-Only paths that the generated `.htaccess` rewrite rules would serve from a file are built: a post slug must not contain a dot, slash, `?` or `#`, and a page's full slug path must be lowercase letters, digits and hyphens. A post or page that does not fit is not written to disk and is served dynamically.
+Only paths that the generated `.htaccess` rewrite rules would serve from a file are built: a post slug must not contain a dot, slash, `?` or `#`, and a page's full slug path must be lowercase letters, digits and hyphens. A post or page that does not fit is not written to disk and is served dynamically. The home page is served from `public/index.html` by a rewrite rule that applies only when the file exists and the request has no query string, so the admin's theme preview (`/?theme_preview=1&...`) still goes to the app. Vanity URLs (`/about`) are still served dynamically.
 
 Builds are serialised across processes and threads with an exclusive lock on `public/.static-build.lock`, held while a build renders and writes, so a build cannot write a page it rendered before another build removed it. If the lock cannot be taken, the build runs without it and logs an error.
 
@@ -122,15 +122,16 @@ Models include `V7CMS::StaticSiteTracked` and report each committed change (Comm
 | Changed record | Rebuilds |
 |----------------|----------|
 | Setting, Theme, Menu, MenuItem, Form, FormField, Page | Everything |
-| Post | The post itself, plus its old URL when the slug changed (the old file is removed) |
+| Post | The post itself, plus its old URL when the slug changed (the old file is removed), the home page, and every published layout-template page |
+| Tag, PostTag | The home page and every published layout-template page |
 | Post that a menu links to | Everything |
 | Comment, only when it becomes or stops being publicly listed (approved and not spam), or a listed comment is created, destroyed or moved to another post | The comment's post, and every other post it was listed on during the same transaction (for example the one it left in a move). A new unapproved comment rebuilds nothing |
 
-Layout-template pages (`blog_list`, `portfolio`, and so on) are not built; they are always served dynamically because they list other content.
+Layout-template pages (`blog_list`, `portfolio`, and so on) and the home page list posts and child pages, showing each item's published title and content. A saved draft edit does not change them until it is published.
 
 During an admin request, changes are collected and built once at the end of the request (`StaticSite.begin_request` / `end_request`). Reordering a menu, which commits one record per item, produces a single rebuild. A build failure is logged and never fails the request.
 
-`rake v7cms:build` runs a full build and also prunes: it deletes any `index.html` under `public/posts` and `public/pages` that does not belong to a published post or standard page, including files placed there by hand. Run it on every deploy. It exits 1 if any path fails to build. `rake v7cms:regenerate` runs the same build and prints the same output, but only warns about failures and exits 0, so deploy scripts that chain it between `db:migrate` and a restart keep going. Both tasks load the project's `.env` before building, whatever `RACK_ENV` is.
+`rake v7cms:build` runs a full build and also prunes: it deletes any owned file (`public/index.html`, or an `index.html` under `public/posts/` or `public/pages/`) that no current output corresponds to, including files placed there by hand. Run it on every deploy. It exits 1 if any path fails to build. `rake v7cms:regenerate` runs the same build and prints the same output, but only warns about failures and exits 0, so deploy scripts that chain it between `db:migrate` and a restart keep going. Both tasks load the project's `.env` before building, whatever `RACK_ENV` is.
 
 The footer copyright year is built in as fallback text inside `<span data-current-year>`, and a small inline script replaces it with the browser's current year, so built pages do not freeze it.
 

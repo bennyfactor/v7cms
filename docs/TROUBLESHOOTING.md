@@ -24,7 +24,7 @@ If you receive "redirect_uri_mismatch" errors during OAuth login:
 
 ## Static HTML Not Generating
 
-Published posts are rendered to static HTML at `public/posts/<slug>/index.html`, and pages are rendered at `public/pages/<full_slug_path>/index.html`. Pages that use a layout template (`blog_list`, `blog_grid`, `portfolio`, etc.) are intentionally **not** pre-rendered: they list other content that changes independently, so they are always served dynamically through the app. If files aren't being created for standard pages or posts:
+The home page is rendered to static HTML at `public/index.html`, published posts at `public/posts/<slug>/index.html`, and pages (including pages that use a layout template such as `blog_list`, `blog_grid` or `portfolio`) at `public/pages/<full_slug_path>/index.html`. Apache serves `public/index.html` only for a request with no query string, and only when the generated `.htaccess` has the home page rule: after upgrading to 0.4.2, regenerate `.htaccess` and run `bundle exec rake v7cms:build`. If files aren't being created for the home page, pages or posts:
 
 - Verify the `public/` directory is writable by the web server process
 - Run `bundle exec rake v7cms:build` to rebuild all static files and remove stale ones (it exits non-zero and lists the failing paths if any path cannot be built)

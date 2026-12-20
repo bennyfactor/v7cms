@@ -15,6 +15,7 @@
 - [ ] Edit a post, verify changes persist
 - [ ] Delete a post, verify removal
 - [ ] Static HTML generated at `public/posts/<slug>/index.html`
+- [ ] Home page static HTML at `public/index.html` updates when a post is published; `/?theme_preview=1` still renders from the app
 - [ ] Create/edit/delete a page, verify static HTML at `public/pages/<full_slug_path>/index.html` (nested pages use full path, e.g. `parent/child/index.html`)
 - [ ] RSS feed (`/feed/rss`) and Atom feed (`/feed/atom`) render correctly
 - [ ] Submit a comment, verify it appears in moderation queue
