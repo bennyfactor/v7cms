@@ -236,6 +236,15 @@ RewriteCond %{QUERY_STRING} ^$
 RewriteCond %{DOCUMENT_ROOT}/public/index.html -f
 RewriteRule ^$ /public/index.html [L]
 
+# Serve a pre-built page at its vanity URL (/about for /pages/about). The app's
+# own prefixes are skipped so a page can never shadow one of its routes, and a
+# real file or directory in the site root is left alone.
+RewriteCond %{REQUEST_URI} !^/(api|auth|admin|feed|health|posts|pages|forms|upload|js|css|patterns|public)(/|$)
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteCond %{DOCUMENT_ROOT}/public/pages/$1/index.html -f
+RewriteRule ^([a-z0-9-]+(/[a-z0-9-]+)*)/?$ /public/pages/$1/index.html [L]
+
 # Root path must be explicitly rewritten so it gets the is_fcgi_request env var
 # (DirectoryIndex would serve index.fcgi without setting it)
 RewriteRule ^$ /index.fcgi/ [QSA,E=is_fcgi_request:1,L]

@@ -89,6 +89,40 @@ RSpec.describe HtaccessGenerator do
       expect(home).to be < lines.index('RewriteRule ^$ /index.fcgi/ [QSA,E=is_fcgi_request:1,L]')
     end
 
+    describe 'vanity URL rule' do
+      def lines = template.lines.map(&:chomp)
+      def rule = 'RewriteRule ^([a-z0-9-]+(/[a-z0-9-]+)*)/?$ /public/pages/$1/index.html [L]'
+      def prefixes = %w[api auth admin feed health posts pages forms upload js css patterns public]
+
+      it 'serves a pre-built page at its vanity URL' do
+        idx = lines.index(rule)
+
+        expect(idx).not_to be_nil
+        expect(lines[idx - 4, 4]).to eq([
+                                          "RewriteCond %{REQUEST_URI} !^/(#{prefixes.join('|')})(/|$)",
+                                          'RewriteCond %{REQUEST_FILENAME} !-f',
+                                          'RewriteCond %{REQUEST_FILENAME} !-d',
+                                          'RewriteCond %{DOCUMENT_ROOT}/public/pages/$1/index.html -f',
+                                        ])
+      end
+
+      it 'excludes every app prefix' do
+        cond = lines.find { |l| l.start_with?('RewriteCond %{REQUEST_URI} !^/(') }
+
+        prefixes.each { |p| expect(cond).to match(/[(|]#{p}[|)]/) }
+      end
+
+      it 'comes after the redirects, posts and pages rules and before the FastCGI root rule and catch-all' do
+        idx = lines.index(rule)
+
+        expect(idx).to be > lines.index('{{REDIRECTS}}')
+        expect(idx).to be > lines.index('RewriteRule ^posts/([^/.]+)/?$ /public/posts/$1/index.html [L]')
+        expect(idx).to be > lines.index('RewriteRule ^pages/([a-z0-9-]+(/[a-z0-9-]+)*)/?$ /public/pages/$1/index.html [L]')
+        expect(idx).to be < lines.index('RewriteRule ^$ /index.fcgi/ [QSA,E=is_fcgi_request:1,L]')
+        expect(idx).to be < lines.index('RewriteRule ^(.*)$ /index.fcgi/$1 [QSA,E=is_fcgi_request:1,L]')
+      end
+    end
+
     it 'sets long cache for static asset file types' do
       expect(template).to match(/FilesMatch.*js\|css\|wasm/)
       expect(template).to include('max-age=2592000')

@@ -712,6 +712,44 @@ RSpec.describe Page, type: :model do
         page.save!
         expect(page.has_unpublished_changes?).to be true
       end
+
+      it 'returns true after a hero-only change and false again after publish!' do
+        page = Page.create!(title: 'Test', slug: 'test', hero_image_url: 'https://a.test/1.jpg')
+        page.publish!
+        page.update!(hero_image_url: 'https://a.test/2.jpg')
+        expect(page.has_unpublished_changes?).to be true
+
+        page.publish!
+        expect(page.has_unpublished_changes?).to be false
+      end
+    end
+
+    describe '#published_hero_image_url' do
+      it 'returns the published value after the live one changes' do
+        page = Page.create!(title: 'Test', slug: 'test', hero_image_url: 'https://a.test/1.jpg')
+        page.publish!
+        page.update!(hero_image_url: 'https://a.test/2.jpg')
+
+        expect(page.published_hero_image_url).to eq('https://a.test/1.jpg')
+      end
+
+      it 'falls back to the live value when the version has no hero_image_url key' do
+        page = Page.create!(title: 'Test', slug: 'test', hero_image_url: 'https://a.test/1.jpg')
+        page.publish!
+        page.published_version.update_columns(metadata: {}.to_json)
+        page.update_columns(hero_image_url: 'https://a.test/2.jpg')
+        page.reload
+
+        expect(page.published_hero_image_url).to eq('https://a.test/2.jpg')
+      end
+
+      it 'is nil when the published version recorded nil' do
+        page = Page.create!(title: 'Test', slug: 'test', hero_image_url: nil)
+        page.publish!
+        page.update!(hero_image_url: 'https://a.test/2.jpg')
+
+        expect(page.published_hero_image_url).to be_nil
+      end
     end
 
     describe 'auto-flip to draft on content change' do
@@ -728,6 +766,14 @@ RSpec.describe Page, type: :model do
         page.publish!
 
         page.update!(content: 'Updated')
+        expect(page.status).to eq('draft')
+      end
+
+      it 'changes status from published to draft when only the hero image changes' do
+        page = Page.create!(title: 'Test', slug: 'test', status: 'draft')
+        page.publish!
+
+        page.update!(hero_image_url: 'https://a.test/2.jpg')
         expect(page.status).to eq('draft')
       end
 

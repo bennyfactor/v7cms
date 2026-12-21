@@ -69,7 +69,16 @@ module V7CMS
     def has_unpublished_changes?
       return false unless published_version_id.present?
 
-      title != published_version.title || content != published_version.content
+      title != published_version.title || content != published_version.content ||
+        hero_image_url.to_s != published_hero_image_url.to_s
+    end
+
+    # The hero image visitors see: the one recorded on the published version.
+    # A version saved before the URL was recorded has no such key and falls
+    # back to the live value.
+    def published_hero_image_url
+      metadata = published_version&.metadata_hash || {}
+      metadata.key?('hero_image_url') ? metadata['hero_image_url'] : hero_image_url
     end
 
     def publish!
@@ -202,7 +211,9 @@ module V7CMS
     end
 
     def should_flip_to_draft?
-      !new_record? && status == 'published' && (will_save_change_to_title? || will_save_change_to_content?)
+      !new_record? && status == 'published' &&
+        (will_save_change_to_title? || will_save_change_to_content? ||
+         will_save_change_to_hero_image_url?)
     end
 
     def flip_to_draft_on_content_change

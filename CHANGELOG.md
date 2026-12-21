@@ -5,6 +5,15 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.3] - 2026-12-20
+
+### Changed
+- A published page is served at its vanity URL (`/about` for `/pages/about`) from its built file, so Apache answers without starting the app. The app's own prefixes, real files and custom redirects keep priority, and the short-slug fallback (`/child` for `parent/child`) is still dynamic. **Needs the `.htaccess` regenerated**; until then vanity URLs are served dynamically as before
+- A page's hero image now waits for publish like its title and content: the page and the lists show the image recorded on the published version, and changing only the hero image marks a published page as having unpublished changes and sets it back to draft. The admin editor and API still show the draft image
+
+### Fixed
+- Changing a published page's hero image no longer shows on the live site before it is published
+
 ## [0.4.2] - 2026-12-15
 
 ### Added
