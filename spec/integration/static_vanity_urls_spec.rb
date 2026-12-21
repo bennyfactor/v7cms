@@ -64,7 +64,7 @@ RSpec.describe 'Static vanity URLs', type: :request do
       child.reload.publish!
 
       [dynamic('/pages/gallery/child'), dynamic('/gallery/child'), built('pages/gallery/child/index.html'),
-       dynamic('/pages/gallery'), built('pages/gallery/index.html'),].each do |body|
+       dynamic('/pages/gallery'), dynamic('/gallery'), built('pages/gallery/index.html'),].each do |body|
         expect(body).to include(new_hero)
         expect(body).not_to include(old_hero)
       end

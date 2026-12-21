@@ -737,9 +737,10 @@ RSpec.describe Page, type: :model do
         page = Page.create!(title: 'Test', slug: 'test', hero_image_url: 'https://a.test/1.jpg')
         page.publish!
         page.published_version.update_columns(metadata: {}.to_json)
+        page.update_columns(hero_image_url: 'https://a.test/2.jpg')
         page.reload
 
-        expect(page.published_hero_image_url).to eq('https://a.test/1.jpg')
+        expect(page.published_hero_image_url).to eq('https://a.test/2.jpg')
       end
 
       it 'is nil when the published version recorded nil' do
