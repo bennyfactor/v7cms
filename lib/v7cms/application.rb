@@ -2822,15 +2822,21 @@ module V7CMS
 
     # Items for a public list, showing what is published: title and content
     # come from each item's published version. Marked read-only because the
-    # in-memory values no longer match the row. Slug, dates and the hero image
-    # are not versioned and stay live.
+    # in-memory values no longer match the row. A page's hero image comes from
+    # its published version too. Slug and dates are not versioned and stay live.
     def published_list_items(items)
       items.includes(:published_version).map do |item|
         version = item.published_version
-        item.assign_attributes(title: version.title, content: version.content) if version
+        assign_published_values(item, version) if version
         item.readonly!
         item
       end
+    end
+
+    def assign_published_values(item, version)
+      attrs = { title: version.title, content: version.content }
+      attrs[:hero_image_url] = item.published_hero_image_url if item.is_a?(V7CMS::Page)
+      item.assign_attributes(attrs)
     end
 
     # Path of an item in a public list: posts live at /posts/<slug>, pages at
@@ -2846,7 +2852,7 @@ module V7CMS
     # Sets the view variables for a public page from its published version:
     # title, content and description come from the published snapshot, so
     # draft edits to them are not shown to visitors. Not versioned, and so
-    # read from the live record: the hero image.
+    # the hero image comes from the published version too.
     def prepare_page_view(page)
       version = page.published_version
       raw_content = version ? version.content : page.content
@@ -2854,6 +2860,7 @@ module V7CMS
       @page_content, @embedded_forms = expand_form_shortcodes(raw_content)
       @title = @page_title
       @description = plain_text_excerpt(raw_content)
+      @page_hero_image_url = page.published_hero_image_url
     end
 
     # Sets the view variables for a public post from its published version,
