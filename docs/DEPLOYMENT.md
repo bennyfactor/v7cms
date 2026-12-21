@@ -246,7 +246,7 @@ RACK_ENV=production bundle exec rake v7cms:assets
 RACK_ENV=production bundle exec rake v7cms:build
 ```
 
-Static files are generated at `public/index.html` (the home page), `public/posts/<slug>/index.html` and `public/pages/<full_slug_path>/index.html` (pages support nesting, e.g. `public/pages/parent/child/index.html`). Layout-template pages are built too.
+Static files are generated at `public/index.html` (the home page), `public/posts/<slug>/index.html` and `public/pages/<full_slug_path>/index.html` (pages support nesting, e.g. `public/pages/parent/child/index.html`). Layout-template pages are built too. A built page is also served at its vanity URL (`/about` for `/pages/about`); regenerate `.htaccess` to get the rule.
 
 #### 8. Configure OAuth Redirect URLs
 
@@ -607,7 +607,7 @@ ls -lh db/cms.db
 
 ### Static File Generation Performance
 
-The CMS pre-renders the home page and all published posts and pages (including layout-template pages such as blog lists and portfolios) as static HTML. Apache serves these files directly, bypassing the Ruby application entirely for maximum performance. The home page is served from `public/index.html` by a rewrite rule in the generated `.htaccess` that applies only when the file exists and the request has no query string; the admin's theme preview keeps going to the app. When upgrading to 0.4.2, regenerate `.htaccess` (the deploy does this) and run `rake v7cms:build`, or the home page keeps being served dynamically.
+The CMS pre-renders the home page and all published posts and pages (including layout-template pages such as blog lists and portfolios) as static HTML. Apache serves these files directly, bypassing the Ruby application entirely for maximum performance. The home page is served from `public/index.html` by a rewrite rule in the generated `.htaccess` that applies only when the file exists and the request has no query string; the admin's theme preview keeps going to the app. From 0.4.3 a page is also served at its vanity URL (`/about`) from its built file. When upgrading to 0.4.2, regenerate `.htaccess` (the deploy does this) and run `rake v7cms:build`, or the home page keeps being served dynamically.
 
 The builder renders each public path through the application, so a built file is exactly what the route returns. Saving a Setting, Theme, Menu, Form or Page rebuilds everything; saving a Post rebuilds that post (plus its old URL if the slug changed, or everything if a menu links to it), the home page and every layout-template page; changing a Tag or a post's tags rebuilds the home page and the layout-template pages. Rebuilds run once at the end of each admin request.
 
