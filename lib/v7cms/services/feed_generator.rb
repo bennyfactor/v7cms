@@ -96,7 +96,7 @@ module V7CMS
     end
 
     def post_url(post)
-      "#{site_url}/posts/#{post.slug}"
+      "#{site_url}#{V7CMS::StaticSite::Renderer.encode_path("/posts/#{post.slug}")}"
     end
   end
 end

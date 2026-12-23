@@ -67,11 +67,11 @@ RSpec.describe SitemapGenerator do
     expect(described_class.new(base_url: 'https://example.com').generate).to eq(before)
   end
 
-  it 'escapes XML characters and percent-encodes what a URL cannot hold' do
+  it 'percent-encodes what a URL cannot hold, as the canonical tag and feeds do' do
     publish_post("a&b'c<d>e f\u00e9")
 
     xml = described_class.new(base_url: 'https://example.com').generate
-    expect(xml).to include("https://example.com/posts/a&amp;b'c%3Cd%3Ee%20f%C3%A9")
-    expect(doc.xpath('//s:url/s:loc', ns).map(&:text)).to include("https://example.com/posts/a&b'c%3Cd%3Ee%20f%C3%A9")
+    expect(xml).to include('https://example.com/posts/a%26b%27c%3Cd%3Ee%20f%C3%A9')
+    expect(doc.xpath('//s:url/s:loc', ns).map(&:text)).to include('https://example.com/posts/a%26b%27c%3Cd%3Ee%20f%C3%A9')
   end
 end
