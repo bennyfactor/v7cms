@@ -215,6 +215,21 @@ RSpec.describe V7CMS::StaticSite do
       expect(result[:removed]).to include('posts/stale-b/index.html')
     end
 
+    it 'ignores a directory that has the name of an owned file' do
+      %w[feed/rss feed/atom sitemap posts/odd/index.html].each do |relative|
+        FileUtils.mkdir_p(File.join(root, relative))
+      end
+
+      result = nil
+      expect { result = described_class.build_all }.not_to raise_error
+
+      expect(result[:failed]).to eq([])
+      expect(result[:removed]).to eq([])
+      %w[feed/rss feed/atom sitemap posts/odd/index.html].each do |relative|
+        expect(File.directory?(File.join(root, relative))).to be(true), "expected #{relative} to be left alone"
+      end
+    end
+
     it 'keeps the existing file of a live post whose render raises' do
       V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: 'x').publish!
       writer.write('posts/hello/index.html', 'old content')

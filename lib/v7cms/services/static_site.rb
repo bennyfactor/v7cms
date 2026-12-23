@@ -231,7 +231,7 @@ module V7CMS
       end
 
       def owned_files
-        Manifest::OWNED_GLOBS.flat_map { |glob| Dir.glob(glob, base: root) }
+        Manifest::OWNED_GLOBS.flat_map { |glob| Dir.glob(glob, base: root) }.select { |relative| File.file?(File.join(root, relative)) }
       end
     end
   end
