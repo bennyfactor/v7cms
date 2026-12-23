@@ -56,8 +56,7 @@ RECAPTCHA_SECRET_KEY=<your-recaptcha-secret-key>
 # Admin Access Control
 ADMIN_EMAILS=admin@example.com,editor@example.com
 
-# Optional: fallback site URL for feed links when the Site URL setting in the admin is blank
-SITE_URL=https://yourdomain.com
+# The site address for feed links, the sitemap and share tags is the Site URL setting in the admin, not an environment variable.
 
 # Optional: IP blocklist for rate limiting
 BLOCKED_IPS=192.168.1.100,10.0.0.50
@@ -153,7 +152,6 @@ services:
       - RECAPTCHA_SITE_KEY=${RECAPTCHA_SITE_KEY}
       - RECAPTCHA_SECRET_KEY=${RECAPTCHA_SECRET_KEY}
       - ADMIN_EMAILS=${ADMIN_EMAILS}
-      - SITE_URL=${SITE_URL}
     restart: unless-stopped
 ```
 
@@ -217,7 +215,6 @@ GITHUB_CLIENT_SECRET=<your-secret>
 RECAPTCHA_SITE_KEY=<your-key>
 RECAPTCHA_SECRET_KEY=<your-secret>
 ADMIN_EMAILS=<admin-email-list>
-SITE_URL=https://yourdomain.com
 EOF
 
 chmod 600 .env
@@ -246,7 +243,7 @@ RACK_ENV=production bundle exec rake v7cms:assets
 RACK_ENV=production bundle exec rake v7cms:build
 ```
 
-Static files are generated at `public/index.html` (the home page), `public/posts/<slug>/index.html` and `public/pages/<full_slug_path>/index.html` (pages support nesting, e.g. `public/pages/parent/child/index.html`). Layout-template pages are built too. Once the Site URL is set in the admin settings, the feeds and the sitemap are built too (`public/feed/rss`, `public/feed/atom`, `public/sitemap`) and served at `/feed/rss`, `/feed/atom` and `/sitemap.xml`. A built page is also served at its vanity URL (`/about` for `/pages/about`); regenerate `.htaccess` to get the rule.
+Static files are generated at `public/index.html` (the home page), `public/posts/<slug>/index.html` and `public/pages/<full_slug_path>/index.html` (pages support nesting, e.g. `public/pages/parent/child/index.html`). Layout-template pages are built too. Once the Site URL is set in the admin settings, the feeds and the sitemap are built too (`public/feed/rss`, `public/feed/atom`, `public/sitemap`) and served at `/feed/rss`, `/feed/atom` and `/sitemap.xml`. With the Site URL blank, the feeds stay dynamic and their links use the request's host; there is no sitemap and no canonical or share tags. Under Apache, `/sitemap.xml` exists only once the Site URL is set and the site has been built. A built page is also served at its vanity URL (`/about` for `/pages/about`); regenerate `.htaccess` to get the rule.
 
 #### 8. Configure OAuth Redirect URLs
 
