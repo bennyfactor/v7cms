@@ -376,6 +376,16 @@ module V7CMS
       V7CMS::FeedGenerator.new(base_url: base_url).generate_atom
     end
 
+    # Sitemap - generated dynamically at /sitemap.xml once the site URL is set
+    # (it needs absolute URLs, and a build has no request to take them from).
+    get '/sitemap.xml' do
+      site_url = V7CMS::Setting.instance.site_url
+      halt 404 if site_url.blank?
+
+      content_type 'application/xml', charset: 'utf-8'
+      V7CMS::SitemapGenerator.new(base_url: site_url).generate
+    end
+
     # =========================================================================
     # API Routes
     # =========================================================================

@@ -2,6 +2,7 @@
 
 # Load all V7CMS services
 require_relative 'services/feed_generator'
+require_relative 'services/sitemap_generator'
 require_relative 'services/gravatar_service'
 require_relative 'services/htaccess_generator'
 require_relative 'services/image_transformer'
