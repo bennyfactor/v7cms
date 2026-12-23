@@ -159,6 +159,38 @@ RSpec.describe Setting do
         end
       end
 
+      it 'accepts a subdomain with a country suffix and port, and an IPv4 host' do
+        ['https://sub.example.co.uk:8443', 'http://192.168.1.10', 'http://127.0.0.1:3000', 'https://a-b.example.com'].each do |url|
+          setting.site_url = url
+          expect(setting).to be_valid, "expected #{url} to be valid"
+        end
+      end
+
+      it 'rejects malformed hosts, bad ports and userinfo' do
+        [
+          'https://exa..mple.com', 'https://-a.com', 'https://a-.com', 'https://a.com.', 'https://.a.com',
+          'https://a.com:0', 'https://a.com:65536', 'https://a.com:99999', 'https://a.com:',
+          'https://u:p@a.com', 'https://u@a.com',
+        ].each do |url|
+          setting.site_url = url
+          expect(setting).not_to be_valid, "expected #{url} to be invalid"
+          expect(setting.errors[:site_url]).to be_present
+        end
+      end
+
+      it 'accepts the highest and lowest ports' do
+        ['https://a.com:1', 'https://a.com:65535'].each do |url|
+          setting.site_url = url
+          expect(setting).to be_valid, "expected #{url} to be valid"
+        end
+      end
+
+      it 'lowercases the address' do
+        setting.site_url = 'HTTPS://Example.COM:8443/'
+        expect(setting).to be_valid
+        expect(setting.site_url).to eq('https://example.com:8443')
+      end
+
       it 'rejects an address over 200 characters' do
         setting.site_url = "https://#{'a' * 200}.com"
         expect(setting).not_to be_valid

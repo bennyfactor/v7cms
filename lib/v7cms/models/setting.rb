@@ -11,15 +11,15 @@ module V7CMS
     validates :site_tagline, length: { maximum: 200 }
     validates :site_author, length: { maximum: 100 }
 
-    # The public address, without a path, for pre-built feeds and the sitemap.
-    SITE_URL_FORMAT = %r{\Ahttps?://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::\d{1,5})?\z}
+    # The public address, without a path, for pre-built feeds and the sitemap:
+    # http or https, a dotted host of non-empty labels (letters, digits and
+    # inner hyphens), an optional port from 1 to 65535, and no userinfo.
+    SITE_URL_LABEL = '[a-z0-9](?:[a-z0-9-]*[a-z0-9])?'
+    SITE_URL_FORMAT = %r{\Ahttps?://#{SITE_URL_LABEL}(?:\.#{SITE_URL_LABEL})*(?::(\d{1,5}))?\z}
+    SITE_URL_MESSAGE = 'must be an http or https address with no path, for example https://example.com'
     before_validation :normalize_site_url
     validates :site_url, length: { maximum: 200 }
-    validates :site_url, format: {
-      with: SITE_URL_FORMAT,
-      allow_blank: true,
-      message: 'must be an http or https address with no path, for example https://example.com'
-    }
+    validate :site_url_must_be_an_address
 
     validates :welcome_title, presence: true, length: { maximum: 200 }
     validates :welcome_subtitle, length: { maximum: 300 }
@@ -193,7 +193,15 @@ module V7CMS
     private
 
     def normalize_site_url
-      self.site_url = site_url.to_s.strip.sub(%r{/+\z}, '') unless site_url.nil?
+      self.site_url = site_url.to_s.strip.sub(%r{/+\z}, '').downcase unless site_url.nil?
+    end
+
+    def site_url_must_be_an_address
+      return if site_url.blank?
+
+      match = SITE_URL_FORMAT.match(site_url)
+      port = match && match[1]
+      errors.add(:site_url, SITE_URL_MESSAGE) if match.nil? || (port && !port.to_i.between?(1, 65_535))
     end
 
     def layout_homepage_must_be_available
