@@ -89,6 +89,53 @@ RSpec.describe HtaccessGenerator do
       expect(home).to be < lines.index('RewriteRule ^$ /index.fcgi/ [QSA,E=is_fcgi_request:1,L]')
     end
 
+    describe 'pre-built feeds and sitemap rules' do
+      def lines = template.lines.map(&:chomp)
+      def rss_rule = 'RewriteRule ^feed/rss/?$ /public/feed/rss [L,T=application/rss+xml,E=static_xml:1]'
+      def atom_rule = 'RewriteRule ^feed/atom/?$ /public/feed/atom [L,T=application/atom+xml,E=static_xml:1]'
+      def sitemap_rule = 'RewriteRule ^sitemap\.xml$ /public/sitemap [L,T=application/xml,E=static_xml:1]'
+      def vanity_rule = 'RewriteRule ^([a-z0-9-]+(/[a-z0-9-]+)*)/?$ /public/pages/$1/index.html [L]'
+
+      it 'serves each built file only when it exists, and the feeds only without a query string' do
+        rss = lines.index(rss_rule)
+        atom = lines.index(atom_rule)
+        sitemap = lines.index(sitemap_rule)
+
+        expect(lines[rss - 2, 2]).to eq(['RewriteCond %{QUERY_STRING} ^$', 'RewriteCond %{DOCUMENT_ROOT}/public/feed/rss -f'])
+        expect(lines[atom - 2, 2]).to eq(['RewriteCond %{QUERY_STRING} ^$', 'RewriteCond %{DOCUMENT_ROOT}/public/feed/atom -f'])
+        expect(lines[sitemap - 1]).to eq('RewriteCond %{DOCUMENT_ROOT}/public/sitemap -f')
+      end
+
+      it 'comes after the redirects and the home page rule and before the vanity and FastCGI rules' do
+        home = lines.index('RewriteRule ^$ /public/index.html [L]')
+        fcgi = [lines.index('RewriteRule ^$ /index.fcgi/ [QSA,E=is_fcgi_request:1,L]'),
+                lines.index('RewriteRule ^(.*)$ /index.fcgi/$1 [QSA,E=is_fcgi_request:1,L]'),]
+
+        [rss_rule, atom_rule, sitemap_rule].each do |rule|
+          idx = lines.index(rule)
+          expect(idx).to be > lines.index('{{REDIRECTS}}')
+          expect(idx).to be > home
+          expect(idx).to be < lines.index(vanity_rule)
+          fcgi.each { |line| expect(idx).to be < line }
+        end
+      end
+
+      it 'revalidates them like built HTML' do
+        expect(template).to include('Header set Cache-Control "no-cache" env=REDIRECT_static_xml')
+        expect(lines.index('Header set Cache-Control "no-cache" env=REDIRECT_static_xml')).to be > lines.index('<FilesMatch "\.html$">')
+      end
+
+      it 'does not change the vanity rule exclusions or the blocking rules' do
+        expect(template).to include('RewriteCond %{REQUEST_URI} !^/(api|auth|admin|feed|health|posts|pages|forms|upload|js|css|patterns|public)(/|$)')
+        expect(template).to include('RedirectMatch 404 /.+/.+\.xml$')
+      end
+
+      it 'no longer says the app is the only place the feeds come from' do
+        expect(template).not_to include('feeds are served by the app at /feed/rss and /feed/atom')
+        expect(template).not_to include('served dynamically through')
+      end
+    end
+
     describe 'vanity URL rule' do
       def lines = template.lines.map(&:chomp)
       def rule = 'RewriteRule ^([a-z0-9-]+(/[a-z0-9-]+)*)/?$ /public/pages/$1/index.html [L]'
