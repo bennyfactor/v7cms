@@ -143,6 +143,17 @@ module V7CMS
       end
     end
 
+    # Between new code going live and db:migrate the site_url column does not
+    # exist. Everything outside this model and the admin settings API reads the
+    # address through these two, which treat a missing column as blank.
+    def self.site_url_column?
+      column_names.include?('site_url')
+    end
+
+    def configured_site_url
+      self.class.site_url_column? ? site_url.to_s : ''
+    end
+
     # Convenience method to get a setting value
     def self.get(key)
       instance.send(key) if instance.respond_to?(key)

@@ -382,7 +382,7 @@ module V7CMS
     # Sitemap - generated dynamically at /sitemap.xml once the site URL is set
     # (it needs absolute URLs, and a build has no request to take them from).
     get '/sitemap.xml' do
-      site_url = V7CMS::Setting.instance.site_url
+      site_url = V7CMS::Setting.instance.configured_site_url
       halt 404 if site_url.blank?
 
       content_type 'application/xml', charset: 'utf-8'
@@ -2472,7 +2472,7 @@ module V7CMS
     # The stored site URL when there is one (a build has no request, so the
     # built feeds and the dynamic ones must agree), else the request's host.
     def feed_base_url
-      site_url = V7CMS::Setting.instance.site_url
+      site_url = V7CMS::Setting.instance.configured_site_url
       site_url.presence || "#{request.scheme}://#{request.host_with_port}"
     end
 
@@ -2878,11 +2878,24 @@ module V7CMS
 
     # Absolute URL for the canonical and Open Graph tags, built only from the
     # stored site URL so a built file equals the dynamic response. Each path
-    # segment is percent-encoded the way the static builder encodes it.
+    # segment is percent-encoded the way the static builder encodes it. A theme
+    # preview is not a public page, so it gets none.
     def canonical_url
-      return nil if @settings.site_url.blank? || @canonical_path.blank?
+      site_url = @settings.configured_site_url
+      return nil if site_url.blank? || @canonical_path.blank? || params[:theme_preview]
 
-      "#{@settings.site_url}#{V7CMS::StaticSite::Renderer.encode_path(@canonical_path)}"
+      "#{site_url}#{V7CMS::StaticSite::Renderer.encode_path(@canonical_path)}"
+    end
+
+    # The og:image address: an absolute http(s) URL as stored, a site-relative
+    # path joined to the site URL, and nothing for anything else (including a
+    # protocol-relative //host/path value).
+    def share_image_url(value, site_url)
+      image = value.to_s.strip
+      return image if image.match?(%r{\Ahttps?://}i)
+      return "#{site_url}#{image}" if image.match?(%r{\A/(?!/)})
+
+      ''
     end
 
     # Canonical, Open Graph and Twitter tags for the page head, or an empty
@@ -2893,8 +2906,8 @@ module V7CMS
       return '' unless url
 
       description = @description.to_s.strip.empty? ? @settings.meta_description : @description
-      image = @page_hero_image_url.to_s.strip
-      title = @title.to_s.strip.empty? ? @settings.site_title : @title
+      image = share_image_url(@page_hero_image_url, @settings.configured_site_url)
+      title = @title.to_s.strip.empty? || @canonical_path == '/' ? @settings.site_title : @title
       tags = [
         %(<link rel="canonical" href="#{h(url)}">),
         %(<meta property="og:url" content="#{h(url)}">),

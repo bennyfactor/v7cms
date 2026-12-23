@@ -41,6 +41,13 @@ RSpec.describe 'Canonical and share tags', type: :request do
     V7CMS::Page.create!({ title: 'About', slug: 'about', content: '<p>Page body</p>' }.merge(attrs)).tap(&:publish!)
   end
 
+  # The model only accepts http(s) URLs, so a stored relative or
+  # protocol-relative value (older data) is stubbed in.
+  def publish_page_with_raw_hero(value)
+    allow_any_instance_of(V7CMS::Page).to receive(:published_hero_image_url).and_return(value)
+    publish_page
+  end
+
   def configure(**attrs)
     V7CMS::Setting.instance.update!(attrs)
   end
@@ -72,7 +79,7 @@ RSpec.describe 'Canonical and share tags', type: :request do
           '<meta property="og:url" content="https://example.com/">',
           '<meta property="og:type" content="website">',
           '<meta property="og:site_name" content="My Site">',
-          '<meta property="og:title" content="v7cms">',
+          '<meta property="og:title" content="My Site">',
           '<meta property="og:description" content="About the site">',
           '<meta name="twitter:card" content="summary">',
         ]
@@ -116,6 +123,49 @@ RSpec.describe 'Canonical and share tags', type: :request do
           '<meta name="twitter:card" content="summary_large_image">',
         ]
       )
+    end
+
+    it 'makes a site-relative hero image absolute with the site URL' do
+      publish_page_with_raw_hero('/upload/x.jpg')
+
+      page = head('/pages/about')
+
+      expect(meta(page, 'og:image')).to eq('https://example.com/upload/x.jpg')
+      expect(meta(page, 'twitter:card')).to eq('summary_large_image')
+    end
+
+    it 'leaves an absolute http hero image unchanged' do
+      publish_page(hero_image_url: 'http://cdn.test/y.jpg')
+
+      expect(meta(head('/pages/about'), 'og:image')).to eq('http://cdn.test/y.jpg')
+    end
+
+    it 'emits no image and a summary card for a protocol-relative hero image' do
+      publish_page_with_raw_hero('//cdn.test/z.jpg')
+
+      page = head('/pages/about')
+
+      expect(page.at('meta[property="og:image"]')).to be_nil
+      expect(meta(page, 'twitter:card')).to eq('summary')
+    end
+
+    it 'uses the site title for the home page og:title and leaves the title element alone' do
+      page = head('/')
+
+      expect(meta(page, 'og:title')).to eq('My Site')
+      expect(page.at('title').text).to include('v7cms')
+    end
+
+    it 'adds no canonical or share tags to a theme preview' do
+      publish_page
+
+      ['/?theme_preview=1', '/api/theme/preview', '/api/theme/preview?page=/pages/about'].each do |path|
+        body = dynamic(path)
+
+        expect(body).not_to include('rel="canonical"'), "canonical in #{path}"
+        expect(body).not_to include('og:'), "og in #{path}"
+        expect(body).not_to include('twitter:'), "twitter in #{path}"
+      end
     end
 
     it 'uses a summary card and no image tag for a page without a hero image' do
@@ -251,6 +301,41 @@ RSpec.describe 'Canonical and share tags', type: :request do
 
       expect(built('pages/about/index.html')).to include('<meta property="og:image" content="https://cdn.test/hero.jpg">')
       expect(built('pages/about/index.html')).to eq(dynamic('/about'))
+    end
+  end
+
+  context 'before the site_url column exists' do
+    before do
+      allow(V7CMS::Setting).to receive(:site_url_column?).and_return(false)
+      allow(V7CMS::Setting.instance).to receive(:site_url).and_raise(NoMethodError, 'site_url')
+      publish_post
+      publish_page
+    end
+
+    it 'renders pages without canonical tags' do
+      %w[/ /posts/hello /pages/about].each do |path|
+        dynamic(path)
+
+        expect(last_response.status).to eq(200)
+        expect(last_response.body).not_to include('rel="canonical"')
+      end
+    end
+
+    it 'serves the feeds from the request host' do
+      dynamic('/feed/rss')
+
+      expect(last_response.status).to eq(200)
+      expect(last_response.body).to include('http://example.org/posts/hello')
+    end
+
+    it 'answers 404 for the sitemap' do
+      dynamic('/sitemap.xml')
+
+      expect(last_response.status).to eq(404)
+    end
+
+    it 'builds no feeds or sitemap' do
+      expect(V7CMS::StaticSite::Manifest.feed_paths).to eq([])
     end
   end
 end
