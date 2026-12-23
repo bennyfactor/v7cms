@@ -1,0 +1,208 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+
+RSpec.describe 'Static feeds and sitemap', type: :request do
+  let(:files) { { '/feed/rss' => 'feed/rss', '/feed/atom' => 'feed/atom', '/sitemap.xml' => 'sitemap' } }
+
+  let(:root) { V7CMS::StaticSite.root }
+
+  def app
+    CMS
+  end
+
+  def file(relative)
+    File.join(root, relative)
+  end
+
+  def built(relative)
+    File.read(file(relative))
+  end
+
+  def built?(relative)
+    File.exist?(file(relative))
+  end
+
+  def dynamic(path)
+    env 'rack.session', {}
+    get path, {}, { 'HTTP_HOST' => 'elsewhere.test' }
+    last_response.body
+  end
+
+  def publish_post(title:, slug:)
+    V7CMS::Post.create!(title: title, slug: slug, content: '<p>Body text</p>').tap(&:publish!)
+  end
+
+  def expect_built_to_match_dynamic
+    files.each do |path, relative|
+      expect(built(relative)).to eq(dynamic(path)), "expected #{relative} to equal the response for #{path}"
+    end
+  end
+
+  def snapshot
+    files.values.to_h { |relative| [relative, built(relative)] }
+  end
+
+  context 'with the site URL set' do
+    let!(:post_record) { publish_post(title: 'Original title', slug: 'original') }
+
+    before { V7CMS::Setting.instance.update!(site_url: 'https://example.com') }
+
+    it 'builds each file byte-identical to the dynamic response, with the stored site URL' do
+      publish_post(title: 'Second story', slug: 'second')
+
+      expect_built_to_match_dynamic
+      expect(built('feed/rss')).to include('https://example.com/posts/second', '<rss version="2.0"')
+      expect(built('feed/atom')).to include('https://example.com/posts/second', 'http://www.w3.org/2005/Atom')
+      expect(built('sitemap')).to include('<loc>https://example.com/posts/second</loc>', '<urlset')
+      expect(snapshot.values.join).not_to include('elsewhere.test')
+    end
+
+    it 'adds a newly published post' do
+      publish_post(title: 'Brand new story', slug: 'brand-new')
+
+      expect(built('feed/rss')).to include('Brand new story')
+      expect(built('feed/atom')).to include('Brand new story')
+      expect(built('sitemap')).to include('/posts/brand-new')
+      expect_built_to_match_dynamic
+    end
+
+    it 'shows the new title when a post is edited and republished' do
+      post_record.update!(title: 'Retitled story', content: '<p>New body</p>')
+      post_record.publish!
+
+      expect(built('feed/rss')).to include('Retitled story', 'New body')
+      expect(built('feed/atom')).to include('Retitled story', 'New body')
+      expect(built('feed/rss')).not_to include('Original title')
+      expect_built_to_match_dynamic
+    end
+
+    it 'drops a post when it is unpublished' do
+      post_record.unpublish!
+
+      expect(snapshot.values.join).not_to include('Original title', '/posts/original')
+      expect_built_to_match_dynamic
+    end
+
+    it 'drops a post when it is deleted' do
+      post_record.destroy!
+
+      expect(snapshot.values.join).not_to include('Original title', '/posts/original')
+      expect_built_to_match_dynamic
+    end
+
+    it 'links a post at its new slug when the slug changes' do
+      post_record.update!(slug: 'renamed')
+
+      expect(snapshot.values.join).to include('/posts/renamed')
+      expect(snapshot.values.join).not_to include('/posts/original')
+      expect_built_to_match_dynamic
+    end
+
+    it 'leaves all three files byte-identical when a published post gets a saved draft edit' do
+      before = snapshot
+
+      post_record.update!(title: 'Draft only title', content: '<p>Draft only body</p>')
+
+      expect(snapshot).to eq(before)
+      expect(snapshot.values.join).not_to include('Draft only')
+    end
+
+    it 'lists a page in the sitemap once it is published, and drops it when unpublished' do
+      page = V7CMS::Page.create!(title: 'About', slug: 'about', content: '<p>About</p>')
+      expect(built('sitemap')).not_to include('/pages/about')
+
+      page.publish!
+      expect(built('sitemap')).to include('<loc>https://example.com/pages/about</loc>')
+      expect_built_to_match_dynamic
+
+      page.unpublish!
+      expect(built('sitemap')).not_to include('/pages/about')
+      expect_built_to_match_dynamic
+    end
+
+    it 'rebuilds the files with the site title when the settings change' do
+      V7CMS::Setting.instance.update!(site_title: 'Renamed Site')
+
+      expect(built('feed/rss')).to include('Renamed Site')
+      expect(built('feed/atom')).to include('Renamed Site')
+      expect_built_to_match_dynamic
+    end
+
+    it 'does not build the feeds or sitemap for a tag or a comment' do
+      tag = V7CMS::Tag.create!(name: 'News')
+      before = snapshot
+      paths = []
+      allow(V7CMS::StaticSite::Renderer).to receive(:render).and_wrap_original do |original, path|
+        paths << path
+        original.call(path)
+      end
+
+      post_record.tags << tag
+      post_record.comments.create!(author_name: 'Ann', author_email: 'ann@example.com', content: 'Hi')
+
+      expect(paths & files.keys).to be_empty
+      expect(snapshot).to eq(before)
+    end
+
+    it 'replaces the links when the site URL changes' do
+      V7CMS::Setting.instance.update!(site_url: 'https://new.example.org')
+
+      expect(snapshot.values.join).to include('https://new.example.org/posts/original')
+      expect(snapshot.values.join).not_to include('https://example.com')
+      expect_built_to_match_dynamic
+    end
+
+    it 'removes the files when the site URL is cleared, and builds them again when it is set' do
+      V7CMS::Setting.instance.update!(site_url: '')
+
+      expect(files.values.map { |relative| built?(relative) }).to all(be(false))
+      expect(Dir.exist?(file('feed'))).to be(false)
+      expect(built?('index.html')).to be(true)
+
+      V7CMS::Setting.instance.update!(site_url: 'https://example.com')
+
+      expect(files.values.map { |relative| built?(relative) }).to all(be(true))
+      expect_built_to_match_dynamic
+    end
+  end
+
+  context 'with the site URL blank' do
+    it 'builds none of the three files, and the app still answers the feeds from the request host' do
+      publish_post(title: 'A story', slug: 'a-story')
+      V7CMS::StaticSite.build_all
+
+      expect(files.values.map { |relative| built?(relative) }).to all(be(false))
+      env 'rack.session', {}
+      get '/feed/rss', {}, { 'HTTP_HOST' => 'elsewhere.test' }
+      expect(last_response.body).to include('http://elsewhere.test/posts/a-story')
+      get '/sitemap.xml'
+      expect(last_response.status).to eq(404)
+    end
+
+    it 'removes stale built files on the next full build' do
+      publish_post(title: 'A story', slug: 'a-story')
+      V7CMS::Setting.instance.update_columns(site_url: 'https://example.com')
+      V7CMS::StaticSite.build_all
+      expect(files.values.map { |relative| built?(relative) }).to all(be(true))
+
+      V7CMS::Setting.instance.update_columns(site_url: '')
+      V7CMS::Setting.clear_cache!
+      result = V7CMS::StaticSite.build_all
+
+      expect(files.values.map { |relative| built?(relative) }).to all(be(false))
+      expect(result[:removed]).to include('feed/rss', 'feed/atom', 'sitemap')
+    end
+
+    it 'builds the files on the next full build once the site URL is set' do
+      publish_post(title: 'A story', slug: 'a-story')
+      V7CMS::Setting.instance.update_columns(site_url: 'https://example.com')
+      V7CMS::Setting.clear_cache!
+
+      result = V7CMS::StaticSite.build_all
+
+      expect(result[:built]).to include('/feed/rss', '/feed/atom', '/sitemap.xml')
+      expect_built_to_match_dynamic
+    end
+  end
+end
