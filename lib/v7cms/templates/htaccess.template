@@ -164,6 +164,18 @@ RedirectMatch 404 \.(sublime-project|sublime-workspace|code-workspace|iml|idea)$
 # Built feeds and sitemap: revalidate each time, like built HTML.
 Header set Cache-Control "no-cache" env=REDIRECT_static_xml
 
+# The built feeds and sitemap have no file extension, so their content
+# types are set by file name. These names exist only under public/.
+<Files "rss">
+    ForceType "application/rss+xml; charset=utf-8"
+</Files>
+<Files "atom">
+    ForceType "application/atom+xml; charset=utf-8"
+</Files>
+<Files "sitemap">
+    ForceType "application/xml; charset=utf-8"
+</Files>
+
 # No-cache headers for dynamic content served through FastCGI.
 # RewriteRule [E=VAR] creates REDIRECT_VAR after internal redirect,
 # so we match the redirected variable name.
@@ -206,6 +218,7 @@ RequestHeader unset X-Forwarded-Host
     AddOutputFilterByType DEFLATE application/javascript application/json
     AddOutputFilterByType DEFLATE application/wasm
     AddOutputFilterByType DEFLATE application/xml text/xml
+    AddOutputFilterByType DEFLATE application/rss+xml application/atom+xml
     AddOutputFilterByType DEFLATE image/svg+xml
 </IfModule>
 
@@ -240,18 +253,21 @@ RewriteCond %{QUERY_STRING} ^$
 RewriteCond %{DOCUMENT_ROOT}/public/index.html -f
 RewriteRule ^$ /public/index.html [L]
 
-# Serve the pre-built feeds and sitemap. The files have no extension, so the
-# content type is set here. They are revalidated like built HTML.
+# Serve the pre-built feeds and sitemap. The files have no extension; their
+# content types are set by <Files> blocks above. They are revalidated like built HTML.
 RewriteCond %{QUERY_STRING} ^$
 RewriteCond %{DOCUMENT_ROOT}/public/feed/rss -f
-RewriteRule ^feed/rss/?$ /public/feed/rss [L,T=application/rss+xml,E=static_xml:1]
+RewriteRule ^feed/rss$ /public/feed/rss [L,E=static_xml:1]
 
 RewriteCond %{QUERY_STRING} ^$
 RewriteCond %{DOCUMENT_ROOT}/public/feed/atom -f
-RewriteRule ^feed/atom/?$ /public/feed/atom [L,T=application/atom+xml,E=static_xml:1]
+RewriteRule ^feed/atom$ /public/feed/atom [L,E=static_xml:1]
 
+# Under Apache /sitemap.xml is only ever served from the built file. With no
+# file the request ends in 404: the rule that blocks .xml files in
+# subdirectories also matches the rewritten app path.
 RewriteCond %{DOCUMENT_ROOT}/public/sitemap -f
-RewriteRule ^sitemap\.xml$ /public/sitemap [L,T=application/xml,E=static_xml:1]
+RewriteRule ^sitemap\.xml$ /public/sitemap [L,E=static_xml:1]
 
 # Serve a pre-built page at its vanity URL (/about for /pages/about). The app's
 # own prefixes are skipped so a page can never shadow one of its routes, and a
