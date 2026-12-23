@@ -19,7 +19,7 @@ RSpec.describe 'One encoding for post paths', type: :request do
     'a b' => 'a%20b',
     "caf\u00E9" => 'caf%C3%A9',
   }.each do |slug, encoded|
-    it "uses #{encoded} for the slug #{slug.inspect} in the canonical tag, sitemap and feeds" do
+    it "uses #{encoded} for the slug #{slug.inspect} in the canonical tag, sitemap and feeds", :aggregate_failures do
       V7CMS::Setting.instance.update!(site_url: 'https://example.com')
       V7CMS::Post.create!(title: 'Odd', slug: slug, content: '<p>Body</p>').publish!
       url = "https://example.com/posts/#{encoded}"

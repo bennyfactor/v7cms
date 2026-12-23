@@ -78,14 +78,14 @@ RSpec.describe 'Feed Routes', type: :request do
       expect(last_response.body).not_to include('other.test')
     end
   end
-end
 
-RSpec.describe 'Feed routes with a trailing slash', type: :request do
-  it 'does not serve the feeds at /feed/rss/ or /feed/atom/' do
-    %w[/feed/rss/ /feed/atom/].each do |path|
-      get path
+  describe 'with a trailing slash' do
+    it 'does not serve the feeds at /feed/rss/ or /feed/atom/' do
+      %w[/feed/rss/ /feed/atom/].each do |path|
+        get path
 
-      expect(last_response.status).to eq(404), "expected #{path} to be a 404"
+        expect(last_response.status).to eq(404), "expected #{path} to be a 404"
+      end
     end
   end
 end

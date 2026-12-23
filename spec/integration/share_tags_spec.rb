@@ -42,10 +42,10 @@ RSpec.describe 'Canonical and share tags', type: :request do
   end
 
   # The model only accepts http(s) URLs, so a stored relative or
-  # protocol-relative value (older data) is stubbed in.
+  # protocol-relative value (older data) is written onto the version directly.
   def publish_page_with_raw_hero(value)
-    allow_any_instance_of(V7CMS::Page).to receive(:published_hero_image_url).and_return(value)
-    publish_page
+    page = publish_page
+    page.published_version.update_column(:metadata, { hero_image_url: value }.to_json)
   end
 
   def configure(**attrs)
@@ -311,7 +311,7 @@ RSpec.describe 'Canonical and share tags', type: :request do
       end
     end
 
-    it 'rebuilds the post and page with exactly the canonical for each step' do
+    it 'rebuilds the post and page with exactly the canonical for each step', :aggregate_failures do
       publish_post
       publish_page
 
@@ -330,7 +330,7 @@ RSpec.describe 'Canonical and share tags', type: :request do
     end
   end
 
-  context 'before the site_url column exists' do
+  context 'with the site_url column missing (before the migration)' do
     before do
       allow(V7CMS::Setting).to receive(:site_url_column?).and_return(false)
       allow(V7CMS::Setting.instance).to receive(:site_url).and_raise(NoMethodError, 'site_url')

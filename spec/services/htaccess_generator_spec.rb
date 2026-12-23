@@ -140,8 +140,8 @@ RSpec.describe HtaccessGenerator do
       end
 
       it 'compresses the feed types' do
-        expect(template).to match(/AddOutputFilterByType DEFLATE .*application\/rss\+xml/)
-        expect(template).to match(/AddOutputFilterByType DEFLATE .*application\/atom\+xml/)
+        expect(template).to match(%r{AddOutputFilterByType DEFLATE .*application/rss\+xml})
+        expect(template).to match(%r{AddOutputFilterByType DEFLATE .*application/atom\+xml})
       end
 
       it 'says /sitemap.xml is served only from the built file' do

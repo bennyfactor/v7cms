@@ -14,9 +14,9 @@ module V7CMS
     # The public address, without a path, for pre-built feeds and the sitemap:
     # http or https, a dotted host of non-empty labels (letters, digits and
     # inner hyphens), an optional port from 1 to 65535, and no userinfo.
-    SITE_URL_LABEL = '[a-z0-9](?:[a-z0-9-]*[a-z0-9])?'
+    SITE_URL_LABEL = '[a-z0-9](?:[a-z0-9-]*[a-z0-9])?'.freeze
     SITE_URL_FORMAT = %r{\Ahttps?://#{SITE_URL_LABEL}(?:\.#{SITE_URL_LABEL})*(?::(\d{1,5}))?\z}
-    SITE_URL_MESSAGE = 'must be an http or https address with no path, for example https://example.com'
+    SITE_URL_MESSAGE = 'must be an http or https address with no path, for example https://example.com'.freeze
     before_validation :normalize_site_url
     validates :site_url, length: { maximum: 200 }
     validate :site_url_must_be_an_address
