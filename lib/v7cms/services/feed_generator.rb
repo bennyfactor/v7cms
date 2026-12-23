@@ -30,7 +30,7 @@ module V7CMS
           xml.description @settings.meta_description
           xml.link site_url
           xml.language 'en-us'
-          xml.lastBuildDate((newest_published_at || Time.now).rfc822)
+          xml.lastBuildDate((newest_published_at || fallback_time).rfc822)
           xml.tag! 'atom:link', href: "#{site_url}/feed/rss", rel: 'self', type: 'application/rss+xml'
 
           @posts.each do |post|
@@ -56,7 +56,7 @@ module V7CMS
         xml.link href: site_url
         xml.link href: "#{site_url}/feed/atom", rel: 'self'
         xml.id site_url
-        xml.updated((newest_published_at || Time.now).iso8601)
+        xml.updated((newest_published_at || fallback_time).iso8601)
 
         if @settings.site_author.present?
           xml.author do
@@ -83,6 +83,12 @@ module V7CMS
     # only when a post is published, never when a draft is saved.
     def newest_published_at
       @posts.map { |post| post.published_version.created_at }.max
+    end
+
+    # With no published post, the time the settings were last saved: a value
+    # that changes only when the feed content can change, never with the clock.
+    def fallback_time
+      @settings.updated_at || Time.at(0).utc
     end
 
     def site_url

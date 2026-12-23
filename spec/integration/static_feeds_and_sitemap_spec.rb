@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require 'spec_helper'
+require 'active_support/testing/time_helpers'
 
 RSpec.describe 'Static feeds and sitemap', type: :request do
+  include ActiveSupport::Testing::TimeHelpers
+
   let(:files) { { '/feed/rss' => 'feed/rss', '/feed/atom' => 'feed/atom', '/sitemap.xml' => 'sitemap' } }
 
   let(:root) { V7CMS::StaticSite.root }
@@ -41,6 +44,44 @@ RSpec.describe 'Static feeds and sitemap', type: :request do
 
   def snapshot
     files.values.to_h { |relative| [relative, built(relative)] }
+  end
+
+  context 'with the site URL set and no published post' do
+    before { V7CMS::Setting.instance.update!(site_url: 'https://example.com') }
+
+    def feed_bodies
+      %w[/feed/rss /feed/atom].map { |path| dynamic(path) }
+    end
+
+    it 'does not depend on the clock' do
+      first = nil
+      travel_to(Time.utc(2031, 1, 1)) { first = feed_bodies }
+      second = nil
+      travel_to(Time.utc(2032, 6, 1)) { second = feed_bodies }
+
+      expect(second).to eq(first)
+      expect(first.join).not_to include('2031', '2032')
+    end
+
+    it 'builds files equal to the dynamic bodies' do
+      travel_to(Time.utc(2031, 1, 1)) { feed_bodies }
+
+      expect(built('feed/rss')).to eq(dynamic('/feed/rss'))
+      expect(built('feed/atom')).to eq(dynamic('/feed/atom'))
+    end
+
+    it 'stays clock-independent after the last post is unpublished' do
+      post = publish_post(title: 'Only post', slug: 'only')
+      post.unpublish!
+      first = nil
+      travel_to(Time.utc(2031, 1, 1)) { first = feed_bodies }
+      second = nil
+      travel_to(Time.utc(2032, 6, 1)) { second = feed_bodies }
+
+      expect(second).to eq(first)
+      expect(built('feed/rss')).to eq(first[0])
+      expect(built('feed/atom')).to eq(first[1])
+    end
   end
 
   context 'with the site URL set' do
