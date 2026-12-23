@@ -9,7 +9,7 @@ RSpec.describe SitemapGenerator do
   end
 
   def doc(base_url = 'https://example.com')
-    Nokogiri::XML(described_class.new(base_url: base_url).generate) { |config| config.strict }
+    Nokogiri::XML(described_class.new(base_url: base_url).generate, &:strict)
   end
 
   def locs
