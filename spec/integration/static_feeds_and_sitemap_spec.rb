@@ -219,6 +219,7 @@ RSpec.describe 'Static feeds and sitemap', type: :request do
       expect(last_response.body).to include('http://elsewhere.test/posts/a-story')
       get '/sitemap.xml'
       expect(last_response.status).to eq(404)
+      expect(last_response.body).to include('Page Not Found')
     end
 
     it 'removes stale built files on the next full build' do

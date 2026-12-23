@@ -61,6 +61,8 @@ RSpec.describe 'Feed Routes', type: :request do
       get '/sitemap.xml'
 
       expect(last_response.status).to eq(404)
+      expect(last_response.body).to include('Page Not Found')
+      expect(last_response.content_type).to include('text/html')
       expect(last_response.body).not_to include('<urlset')
     end
 
