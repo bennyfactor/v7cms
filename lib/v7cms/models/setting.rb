@@ -11,6 +11,16 @@ module V7CMS
     validates :site_tagline, length: { maximum: 200 }
     validates :site_author, length: { maximum: 100 }
 
+    # The public address, without a path, for pre-built feeds and the sitemap.
+    SITE_URL_FORMAT = %r{\Ahttps?://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::\d{1,5})?\z}
+    before_validation :normalize_site_url
+    validates :site_url, length: { maximum: 200 }
+    validates :site_url, format: {
+      with: SITE_URL_FORMAT,
+      allow_blank: true,
+      message: 'must be an http or https address with no path, for example https://example.com'
+    }
+
     validates :welcome_title, presence: true, length: { maximum: 200 }
     validates :welcome_subtitle, length: { maximum: 300 }
 
@@ -170,6 +180,10 @@ module V7CMS
     end
 
     private
+
+    def normalize_site_url
+      self.site_url = site_url.to_s.strip.sub(%r{/+\z}, '') unless site_url.nil?
+    end
 
     def layout_homepage_must_be_available
       return if layout_homepage.blank?

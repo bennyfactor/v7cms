@@ -121,6 +121,50 @@ RSpec.describe Setting do
       end
     end
 
+    describe 'site_url' do
+      it 'defaults to blank' do
+        expect(setting.site_url).to eq('')
+      end
+
+      it 'accepts blank' do
+        setting.site_url = ''
+        expect(setting).to be_valid
+      end
+
+      it 'accepts http and https addresses with an optional port' do
+        ['https://example.com', 'http://example.com', 'https://blog.example.com:8443', 'http://localhost:9292'].each do |url|
+          setting.site_url = url
+          expect(setting).to be_valid, "expected #{url} to be valid"
+        end
+      end
+
+      it 'strips surrounding whitespace and trailing slashes' do
+        setting.site_url = "  https://example.com//  \n"
+        expect(setting).to be_valid
+        expect(setting.site_url).to eq('https://example.com')
+      end
+
+      it 'rejects a path, query or fragment' do
+        ['https://example.com/blog', 'https://example.com/?a=1', 'https://example.com?a=1', 'https://example.com#top'].each do |url|
+          setting.site_url = url
+          expect(setting).not_to be_valid, "expected #{url} to be invalid"
+          expect(setting.errors[:site_url]).to be_present
+        end
+      end
+
+      it 'rejects other schemes, missing hosts and junk' do
+        ['ftp://example.com', 'javascript:alert(1)', 'example.com', 'https://', 'https://exa mple.com', 'https://user@example.com'].each do |url|
+          setting.site_url = url
+          expect(setting).not_to be_valid, "expected #{url} to be invalid"
+        end
+      end
+
+      it 'rejects an address over 200 characters' do
+        setting.site_url = "https://#{'a' * 200}.com"
+        expect(setting).not_to be_valid
+      end
+    end
+
     describe 'site_tagline' do
       it 'validates maximum length of 200 characters' do
         setting.site_tagline = 'a' * 201

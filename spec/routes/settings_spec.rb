@@ -84,6 +84,27 @@ RSpec.describe 'Settings Routes' do
         expect(settings.footer_text).to eq('Custom Footer')
       end
 
+      it 'saves and returns the site URL, normalized' do
+        put '/api/settings',
+          { site_url: 'https://example.com/' }.to_json,
+          { 'rack.session' => { user_id: user.id }, 'CONTENT_TYPE' => 'application/json' }
+
+        expect(last_response).to be_ok
+        expect(JSON.parse(last_response.body)['settings']['site_url']).to eq('https://example.com')
+        expect(Setting.instance.reload.site_url).to eq('https://example.com')
+
+        get '/api/settings'
+        expect(JSON.parse(last_response.body)['settings']['site_url']).to eq('https://example.com')
+      end
+
+      it 'rejects a site URL with a path' do
+        put '/api/settings',
+          { site_url: 'https://example.com/blog' }.to_json,
+          { 'rack.session' => { user_id: user.id }, 'CONTENT_TYPE' => 'application/json' }
+
+        expect(last_response.status).to eq(422)
+      end
+
       it 'returns validation errors for invalid data' do
         put '/api/settings',
           { site_title: '' }.to_json,

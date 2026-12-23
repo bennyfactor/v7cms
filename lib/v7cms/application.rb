@@ -2461,6 +2461,7 @@ module V7CMS
         site_title: setting.site_title,
         site_tagline: setting.site_tagline,
         site_author: setting.site_author,
+        site_url: setting.site_url,
         welcome_title: setting.welcome_title,
         welcome_subtitle: setting.welcome_subtitle,
         footer_text: setting.footer_text,
