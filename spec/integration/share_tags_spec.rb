@@ -304,6 +304,32 @@ RSpec.describe 'Canonical and share tags', type: :request do
     end
   end
 
+  context 'when the site URL changes' do
+    def canonicals
+      %w[posts/hello/index.html pages/about/index.html].map do |relative|
+        built(relative)[/<link rel="canonical" href="([^"]*)">/, 1]
+      end
+    end
+
+    it 'rebuilds the post and page with exactly the canonical for each step' do
+      publish_post
+      publish_page
+
+      expect(canonicals).to eq([nil, nil])
+
+      configure(site_url: 'https://example.com')
+      expect(canonicals).to eq(['https://example.com/posts/hello', 'https://example.com/pages/about'])
+
+      configure(site_url: 'https://example.org:8443')
+      expect(canonicals).to eq(['https://example.org:8443/posts/hello', 'https://example.org:8443/pages/about'])
+
+      configure(site_url: '')
+      expect(canonicals).to eq([nil, nil])
+      expect(built('posts/hello/index.html')).not_to include('og:')
+      expect(built('pages/about/index.html')).not_to include('twitter:')
+    end
+  end
+
   context 'before the site_url column exists' do
     before do
       allow(V7CMS::Setting).to receive(:site_url_column?).and_return(false)
