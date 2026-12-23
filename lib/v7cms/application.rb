@@ -287,6 +287,7 @@ module V7CMS
     get '/' do
       @posts = published_list_items(V7CMS::Post.published.recent)
       @title = 'v7cms'
+      @canonical_path = '/'
       erb :index
     end
 
@@ -318,6 +319,7 @@ module V7CMS
       else
         # Serve published version content
         prepare_post_view(published_version)
+        @canonical_path = "/posts/#{@post.slug}"
       end
 
       @settings = V7CMS::Setting.instance
@@ -350,6 +352,7 @@ module V7CMS
       end
 
       prepare_page_view(@page)
+      @canonical_path = page_canonical_path(@page)
 
       # Check if page uses a layout template (blog_grid, blog_list, etc.)
       if @page.uses_layout_template?
@@ -2359,6 +2362,7 @@ module V7CMS
       pass unless @page
 
       prepare_page_view(@page)
+      @canonical_path = page_canonical_path(@page)
 
       if @page.uses_layout_template?
         @items = published_list_items(@page.items_for_display)
@@ -2865,6 +2869,43 @@ module V7CMS
       else
         "/pages/#{h(item.full_slug_path.presence || item.slug)}"
       end
+    end
+
+    # Path a page is canonically served at, whichever URL was requested.
+    def page_canonical_path(page)
+      "/pages/#{page.full_slug_path.presence || page.slug}"
+    end
+
+    # Absolute URL for the canonical and Open Graph tags, built only from the
+    # stored site URL so a built file equals the dynamic response. Each path
+    # segment is percent-encoded the way the static builder encodes it.
+    def canonical_url
+      return nil if @settings.site_url.blank? || @canonical_path.blank?
+
+      "#{@settings.site_url}#{V7CMS::StaticSite::Renderer.encode_path(@canonical_path)}"
+    end
+
+    # Canonical, Open Graph and Twitter tags for the page head, or an empty
+    # string when there is no site URL or the route set no canonical path. It
+    # starts with a newline so the head is unchanged when it is empty.
+    def share_tags
+      url = canonical_url
+      return '' unless url
+
+      description = @description.to_s.strip.empty? ? @settings.meta_description : @description
+      image = @page_hero_image_url.to_s.strip
+      title = @title.to_s.strip.empty? ? @settings.site_title : @title
+      tags = [
+        %(<link rel="canonical" href="#{h(url)}">),
+        %(<meta property="og:url" content="#{h(url)}">),
+        %(<meta property="og:type" content="#{@post ? 'article' : 'website'}">),
+        %(<meta property="og:site_name" content="#{h(@settings.site_title)}">),
+        %(<meta property="og:title" content="#{h(title)}">),
+      ]
+      tags << %(<meta property="og:description" content="#{h(description)}">) unless description.to_s.strip.empty?
+      tags << %(<meta property="og:image" content="#{h(image)}">) unless image.empty?
+      tags << %(<meta name="twitter:card" content="#{image.empty? ? 'summary' : 'summary_large_image'}">)
+      "\n#{tags.map { |t| "    #{t}" }.join("\n")}"
     end
 
     # Sets the view variables for a public page from its published version:
