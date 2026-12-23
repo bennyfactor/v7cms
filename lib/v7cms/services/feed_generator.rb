@@ -16,7 +16,7 @@ module V7CMS
 
     def initialize(base_url: nil)
       @settings = V7CMS::Setting.instance
-      @posts = V7CMS::Post.published.recent.limit(FEED_LIMIT)
+      @posts = V7CMS::Post.published.recent.includes(:published_version).limit(FEED_LIMIT).to_a
       @base_url = base_url
     end
 
@@ -30,14 +30,14 @@ module V7CMS
           xml.description @settings.meta_description
           xml.link site_url
           xml.language 'en-us'
-          xml.lastBuildDate Time.now.rfc822
+          xml.lastBuildDate((newest_published_at || Time.now).rfc822)
           xml.tag! 'atom:link', href: "#{site_url}/feed/rss", rel: 'self', type: 'application/rss+xml'
 
           @posts.each do |post|
             xml.item do
-              xml.title post.title
+              xml.title post.published_version.title
               xml.link post_url(post)
-              xml.description post.content
+              xml.description post.published_version.content
               xml.pubDate post.created_at.rfc822
               xml.guid post_url(post), isPermaLink: 'true'
             end
@@ -56,7 +56,7 @@ module V7CMS
         xml.link href: site_url
         xml.link href: "#{site_url}/feed/atom", rel: 'self'
         xml.id site_url
-        xml.updated(@posts.first&.updated_at&.iso8601 || Time.now.iso8601)
+        xml.updated((newest_published_at || Time.now).iso8601)
 
         if @settings.site_author.present?
           xml.author do
@@ -66,18 +66,24 @@ module V7CMS
 
         @posts.each do |post|
           xml.entry do
-            xml.title post.title
+            xml.title post.published_version.title
             xml.link href: post_url(post)
             xml.id post_url(post)
             xml.published post.created_at.iso8601
-            xml.updated post.updated_at.iso8601
-            xml.content post.content, type: 'html'
+            xml.updated post.published_version.created_at.iso8601
+            xml.content post.published_version.content, type: 'html'
           end
         end
       end
     end
 
     private
+
+    # The newest published version among the listed posts, so the feeds change
+    # only when a post is published, never when a draft is saved.
+    def newest_published_at
+      @posts.map { |post| post.published_version.created_at }.max
+    end
 
     def site_url
       @base_url || ENV.fetch('SITE_URL', 'http://localhost:9292')

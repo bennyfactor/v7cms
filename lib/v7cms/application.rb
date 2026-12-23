@@ -365,14 +365,14 @@ module V7CMS
     # RSS Feed - generate dynamically at /feed/rss
     get '/feed/rss' do
       content_type 'application/rss+xml', charset: 'utf-8'
-      base_url = "#{request.scheme}://#{request.host_with_port}"
+      base_url = feed_base_url
       V7CMS::FeedGenerator.new(base_url: base_url).generate_rss
     end
 
     # Atom Feed - generate dynamically at /feed/atom
     get '/feed/atom' do
       content_type 'application/atom+xml', charset: 'utf-8'
-      base_url = "#{request.scheme}://#{request.host_with_port}"
+      base_url = feed_base_url
       V7CMS::FeedGenerator.new(base_url: base_url).generate_atom
     end
 
@@ -2453,6 +2453,13 @@ module V7CMS
         slug: tag.slug,
         posts_count: tag.respond_to?(:cached_posts_count) ? tag.cached_posts_count : tag.posts.count
       }
+    end
+
+    # The stored site URL when there is one (a build has no request, so the
+    # built feeds and the dynamic ones must agree), else the request's host.
+    def feed_base_url
+      site_url = V7CMS::Setting.instance.site_url
+      site_url.presence || "#{request.scheme}://#{request.host_with_port}"
     end
 
     # Settings serialization helper

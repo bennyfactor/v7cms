@@ -292,6 +292,94 @@ RSpec.describe FeedGenerator do
     end
   end
 
+  describe 'published versions' do
+    let(:atom_ns) { { 'xmlns' => 'http://www.w3.org/2005/Atom' } }
+    let(:post) { posts.first }
+
+    def rss_doc(**args)
+      Nokogiri::XML(FeedGenerator.new(**args).generate_rss)
+    end
+
+    def atom_doc(**args)
+      Nokogiri::XML(FeedGenerator.new(**args).generate_atom)
+    end
+
+    it 'does not show a saved draft of a published post in either feed' do
+      rss_before = FeedGenerator.new(base_url: 'https://example.com').generate_rss
+      atom_before = FeedGenerator.new(base_url: 'https://example.com').generate_atom
+
+      post.update!(title: 'Draft Title', content: '<p>Draft body</p>')
+
+      rss_after = FeedGenerator.new(base_url: 'https://example.com').generate_rss
+      atom_after = FeedGenerator.new(base_url: 'https://example.com').generate_atom
+      expect(rss_after).to eq(rss_before)
+      expect(atom_after).to eq(atom_before)
+      expect(rss_after + atom_after).not_to include('Draft Title', 'Draft body')
+    end
+
+    it 'shows the new title and content once the edit is published' do
+      post.update!(title: 'Fresh Title', content: '<p>Fresh body</p>')
+      post.publish!
+
+      expect(rss_doc.xpath('//item/title').first.text).to eq('Fresh Title')
+      expect(atom_doc.xpath('//xmlns:entry/xmlns:content', atom_ns).first.text).to include('Fresh body')
+    end
+
+    it 'uses the published version time for each entry and for the Atom feed' do
+      post.update!(title: 'Edited')
+      published_at = Time.utc(2030, 1, 2, 3, 4, 5)
+      version = Post.find(post.id).tap(&:publish!).published_version
+      version.update_columns(created_at: published_at)
+
+      entries = atom_doc.xpath('//xmlns:entry', atom_ns)
+      entry = entries.find { |e| e.at_xpath('xmlns:title', atom_ns).text == 'Edited' }
+      expect(entry.at_xpath('xmlns:updated', atom_ns).text).to eq(published_at.iso8601)
+      expect(entry.at_xpath('xmlns:published', atom_ns).text).to eq(post.reload.created_at.iso8601)
+      expect(atom_doc.at_xpath('//xmlns:feed/xmlns:updated', atom_ns).text).to eq(published_at.iso8601)
+
+      item = rss_doc.xpath('//item').find { |i| i.at_xpath('title').text == 'Edited' }
+      expect(item.at_xpath('pubDate').text).to eq(post.created_at.rfc822)
+      expect(rss_doc.at_xpath('//channel/lastBuildDate').text).to eq(published_at.rfc822)
+    end
+
+    it 'does not change the Atom feed time when a draft is saved' do
+      before = atom_doc.at_xpath('//xmlns:feed/xmlns:updated', atom_ns).text
+      post.update!(title: 'Draft Title')
+      expect(atom_doc.at_xpath('//xmlns:feed/xmlns:updated', atom_ns).text).to eq(before)
+    end
+
+    it 'does not load published versions one post at a time' do
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('content_versions') }
+      ActiveSupport::Notifications.subscribed(callback, 'sql.active_record') do
+        FeedGenerator.new.generate_rss
+        FeedGenerator.new.generate_atom
+      end
+      expect(queries.size).to be <= 2
+    end
+  end
+
+  describe 'base URL' do
+    it 'uses the stored site URL for every link, whatever host the request has' do
+      setting.update!(site_url: 'https://example.com')
+      get '/feed/rss', {}, { 'HTTP_HOST' => 'other.test' }
+      expect(last_response.body).to include('https://example.com/posts/test-post-1', 'https://example.com/feed/rss')
+      expect(last_response.body).not_to include('other.test')
+
+      get '/feed/atom', {}, { 'HTTP_HOST' => 'other.test' }
+      expect(last_response.body).to include('https://example.com/posts/test-post-1', 'https://example.com/feed/atom')
+      expect(last_response.body).not_to include('other.test')
+    end
+
+    it 'uses the request host when no site URL is stored' do
+      get '/feed/rss', {}, { 'HTTP_HOST' => 'other.test' }
+      expect(last_response.body).to include('http://other.test/posts/test-post-1')
+
+      get '/feed/atom', {}, { 'HTTP_HOST' => 'other.test' }
+      expect(last_response.body).to include('http://other.test/posts/test-post-1')
+    end
+  end
+
   describe 'static feed files' do
     it 'are not written when a published post or the settings are saved' do
       # Spy on the writes instead of checking the files, so feeds left in a
