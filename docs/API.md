@@ -181,3 +181,4 @@ All authenticated endpoints require an active session (via OAuth login).
 |--------|------|------|-------------|
 | `GET` | `/feed/rss` | No | RSS 2.0 feed |
 | `GET` | `/feed/atom` | No | Atom feed |
+| `GET` | `/sitemap.xml` | No | Sitemap (only when the Site URL setting is set) |

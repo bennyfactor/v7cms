@@ -101,7 +101,7 @@ Custom layouts can be added at `views/layouts/homepage/_name.erb`. A layout that
 
 1. **Static assets** — served directly from `public/`
 2. **Redirect check** — `before` filter checks non-reserved paths against redirect database
-3. **Public routes** — `GET /`, `/posts/:slug`, `/pages/*`, `/feed/*`, `/forms/:slug`
+3. **Public routes** — `GET /`, `/posts/:slug`, `/pages/*`, `/feed/*`, `/sitemap.xml`, `/forms/:slug`
 4. **API routes** — `/api/*` JSON endpoints, session-authenticated
 5. **Auth routes** — `/auth/*` OmniAuth OAuth flows
 6. **Admin panel** — `/admin/` serves the Alpine.js SPA
@@ -114,6 +114,8 @@ The home page, published posts and published pages (standard pages and layout-te
 `V7CMS::StaticSite` builds these files by rendering each public path through the application's own routes, as an anonymous visitor. A built file is therefore exactly what the route returns, and the two cannot drift apart. A 200 response is written to its file; a 404, a 410 or a redirect (301, 302, 307, 308) removes the file, so unpublishing, deleting or redirecting needs no special case. Any other status is logged as a failure and the existing file is kept. Writes go to a unique temporary file and are renamed into place, and paths are checked to stay inside `public/posts` or `public/pages`, or to be `public/index.html` itself. Nothing else at the top level of `public/` (`admin/`, `js/`, `css/`, `patterns/`) is ever written or deleted.
 
 Only paths that the generated `.htaccess` rewrite rules would serve from a file are built: a post slug must not contain a dot, slash, `?` or `#`, and a page's full slug path must be lowercase letters, digits and hyphens. A post or page that does not fit is not written to disk and is served dynamically. The home page is served from `public/index.html` by a rewrite rule that applies only when the file exists and the request has no query string, so the admin's theme preview (`/?theme_preview=1&...`) still goes to the app. A page is also served at its vanity URL (`/about` for `/pages/about`) from the same file, by a rewrite rule that skips the app's own prefixes (`api`, `auth`, `admin`, `feed`, `health`, `posts`, `pages`, `forms`, `upload`, `js`, `css`, `patterns`, `public`) and real files. Redirects still win, and the short-slug fallback (`/child` for `parent/child`) stays dynamic.
+
+When the Site URL setting is set, the RSS and Atom feeds and the sitemap are built too (`public/feed/rss`, `public/feed/atom`, `public/sitemap`) and served by rewrite rules at `/feed/rss`, `/feed/atom` and `/sitemap.xml`. These files have no extension, so the rules set their content type. Without a Site URL they are not built, and the app answers those URLs dynamically. The same setting turns on the canonical, Open Graph and Twitter tags in the head of the home page, posts and pages. They are built only from the setting and the route's canonical path (never the request), so built files stay equal to dynamic responses.
 
 Builds are serialised across processes and threads with an exclusive lock on `public/.static-build.lock`, held while a build renders and writes, so a build cannot write a page it rendered before another build removed it. If the lock cannot be taken, the build runs without it and logs an error.
 
