@@ -118,7 +118,7 @@ RSpec.describe V7CMS::StaticSite do
     end
 
     it 'ignores paths the manifest does not map' do
-      expect(described_class.build(['/feed/rss'])).to eq(built: [], removed: [], failed: [])
+      expect(described_class.build(['/feed/other'])).to eq(built: [], removed: [], failed: [])
     end
 
     it 'records a failure and keeps going when rendering raises' do

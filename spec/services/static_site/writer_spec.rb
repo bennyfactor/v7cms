@@ -117,6 +117,56 @@ RSpec.describe V7CMS::StaticSite::Writer do
       end
     end
 
+    it 'writes the sitemap and the two feed files, creating feed/ as needed' do
+      described_class.write('sitemap', 'map')
+      described_class.write('feed/rss', 'rss')
+      described_class.write('feed/atom', 'atom')
+
+      expect(File.read(File.join(root, 'sitemap'))).to eq('map')
+      expect(File.read(File.join(root, 'feed/rss'))).to eq('rss')
+      expect(File.read(File.join(root, 'feed/atom'))).to eq('atom')
+      expect(Dir.children(root)).to contain_exactly('sitemap', 'feed')
+      expect(Dir.children(File.join(root, 'feed'))).to contain_exactly('rss', 'atom')
+    end
+
+    it 'removes the feed directory with its last feed file, and leaves the root alone' do
+      described_class.write('feed/rss', 'rss')
+      described_class.delete('feed/rss')
+
+      expect(Dir.exist?(File.join(root, 'feed'))).to be(false)
+      expect(Dir.exist?(root)).to be(true)
+    end
+
+    it 'refuses any other name in the feed directory or at the root' do
+      %w[feed/other feed/rss.xml feed/rss/x feed/x/rss feed sitemap.xml sitemap/x feed/.htaccess feed/rss.tmp].each do |path|
+        expect { described_class.write(path, 'x') }.to raise_error(described_class::UnsafePath), "expected write(#{path}) refused"
+        expect { described_class.delete(path) }.to raise_error(described_class::UnsafePath), "expected delete(#{path}) refused"
+      end
+      expect(Dir.children(root)).to be_empty
+    end
+
+    it 'refuses a traversal path that resolves to the sitemap or a feed file' do
+      %w[posts/../sitemap pages/x/../../sitemap ./sitemap posts/../feed/rss feed/../feed/atom ./feed/rss feed/./rss].each do |path|
+        expect { described_class.write(path, 'x') }.to raise_error(described_class::UnsafePath), "expected write(#{path}) refused"
+        expect { described_class.delete(path) }.to raise_error(described_class::UnsafePath), "expected delete(#{path}) refused"
+      end
+    end
+
+    it 'refuses the sitemap and the feed files when they are symlinks, or when feed is a symlinked directory' do
+      victim_dir = Dir.mktmpdir('v7cms_victim')
+      File.write(File.join(victim_dir, 'victim'), 'original')
+      File.symlink(File.join(victim_dir, 'victim'), File.join(root, 'sitemap'))
+      File.symlink(victim_dir, File.join(root, 'feed'))
+
+      expect { described_class.write('sitemap', 'new') }.to raise_error(described_class::UnsafePath)
+      expect { described_class.delete('sitemap') }.to raise_error(described_class::UnsafePath)
+      expect { described_class.write('feed/rss', 'new') }.to raise_error(described_class::UnsafePath)
+      expect(File.read(File.join(victim_dir, 'victim'))).to eq('original')
+      expect(Dir.children(victim_dir)).to eq(['victim'])
+    ensure
+      FileUtils.rm_rf(victim_dir)
+    end
+
     it 'refuses a path that only looks like it is inside an owned directory' do
       expect { described_class.write('posts/../index.html', 'x') }.to raise_error(described_class::UnsafePath)
       expect { described_class.write('posts/../other.html', 'x') }.to raise_error(described_class::UnsafePath)
