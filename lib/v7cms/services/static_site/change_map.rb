@@ -10,6 +10,11 @@ module V7CMS
     # changes its own page and the list paths (the home page and every
     # published layout page), because lists show posts. A tag or post tag
     # changes only the list paths. A comment changes only its post's page.
+    #
+    # A post also changes the feeds and the sitemap, when the site URL is set
+    # (the Manifest builds them only then). Tags, post tags and comments do not
+    # appear in them. A page change or a setting change is site-wide, so it
+    # rebuilds them with everything else.
     module ChangeMap
       SITE_WIDE = %w[
         V7CMS::Setting V7CMS::Theme V7CMS::Menu V7CMS::MenuItem
@@ -45,12 +50,18 @@ module V7CMS
         ['/', *pages].select { |path| Manifest.file_for(path) }
       end
 
+      # The feeds and the sitemap list posts. The Manifest can build them only
+      # once the site URL is set; until then the dynamic routes answer.
+      def feed_paths
+        Manifest.feed_paths
+      end
+
       def post_paths(post)
         return :all if V7CMS::MenuItem.exists?(linkable_type: 'V7CMS::Post', linkable_id: post.id)
 
         slugs = [post.slug, *post.static_stale_slugs]
         slugs << post.previous_changes['slug'].first if post.previous_changes.key?('slug')
-        slugs.compact.uniq.map { |slug| "/posts/#{slug}" } + list_paths
+        slugs.compact.uniq.map { |slug| "/posts/#{slug}" } + list_paths + feed_paths
       end
     end
   end
