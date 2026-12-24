@@ -73,12 +73,12 @@ module V7CMS
         hero_image_url.to_s != published_hero_image_url.to_s
     end
 
-    # The hero image visitors see: the one recorded on the published version.
-    # A version saved before the URL was recorded has no such key and falls
-    # back to the live value.
+    # The hero image visitors see: the one recorded on the published version,
+    # or nil when the version has none recorded. Versions published before the
+    # URL was recorded were given it by a data migration, so there is no
+    # fallback to the live value (that would publish a draft edit at once).
     def published_hero_image_url
-      metadata = published_version&.metadata_hash || {}
-      metadata.key?('hero_image_url') ? metadata['hero_image_url'] : hero_image_url
+      (published_version&.metadata_hash || {})['hero_image_url']
     end
 
     def publish!
