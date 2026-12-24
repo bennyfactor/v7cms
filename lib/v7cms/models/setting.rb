@@ -150,6 +150,32 @@ module V7CMS
       column_names.include?('site_url')
     end
 
+    # The same window applies to feeds_changed_at, the time the public feeds
+    # last changed for a reason that leaves no trace in the settings row or in
+    # a published version (a post unpublished, deleted or given a new slug).
+    def self.feeds_changed_at_column?
+      column_names.include?('feeds_changed_at')
+    end
+
+    # The times that move the feed-level timestamp, read from the database and
+    # not from the per-process cached instance, so a build and a request in
+    # different processes agree. Does not create the row.
+    def self.feed_change_times
+      columns = feeds_changed_at_column? ? [:updated_at, :feeds_changed_at] : [:updated_at]
+      Array.wrap(limit(1).pick(*columns)).compact
+    end
+
+    # Records that the public feeds changed now. Never moves the time backwards
+    # (a clock that steps back leaves the later value), and writes with
+    # update_all so no callback runs: no site-wide rebuild, and updated_at,
+    # which also moves the feed timestamp, is left alone. Does nothing without
+    # the column or the row (creating the row here would queue a full rebuild).
+    def self.stamp_feeds_changed!(time = Time.current)
+      return unless feeds_changed_at_column?
+
+      where('feeds_changed_at IS NULL OR feeds_changed_at < ?', time).update_all(feeds_changed_at: time)
+    end
+
     def configured_site_url
       self.class.site_url_column? ? site_url.to_s : ''
     end

@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `/feed/rss`, `/feed/atom` and `/sitemap.xml` are built as files (`public/feed/rss.built`, `public/feed/atom.built`, `public/sitemap.built`) once the Site URL is set, and Apache serves them without starting the app. They rebuild when a post is published, edited or removed, and `rake v7cms:build` prunes them. Without a Site URL the app still answers these URLs. The feed link in the page head is unchanged. **Needs the `.htaccess` regenerated**
 - The feeds use each post's published title and content and its published time, so a saved draft edit does not appear in the feed until it is published. Links in the feeds use the Site URL when it is set, instead of the request's host
 - A post slug with a space, `&` or a non-ASCII letter is percent-encoded the same way in the feeds, the sitemap and the canonical tag
+- The feeds' own timestamp (RSS `lastBuildDate`, Atom `updated`) now also advances when a post is unpublished, deleted or renamed while published, and when the settings change; it never moves backwards. A new `feeds_changed_at` setting column holds the stamp (run `rake db:migrate`)
 - A migration records the live hero image on each page version published before the image was recorded, so a draft hero edit no longer shows publicly on those pages
 
 ### Upgrading

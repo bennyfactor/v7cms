@@ -12,6 +12,11 @@ module V7CMS
 
     private
 
+    # A model may define before_static_change_report to record something the
+    # report depends on (the feed timestamp, for one), so the rebuild it queues
+    # already sees it. Like after_static_change_reported it is called from here
+    # to keep the order independent of how after_commit callbacks are sequenced.
+    #
     # A model may define after_static_change_reported to drop state it kept
     # for ChangeMap. Calling it from here, after the report, keeps the order
     # independent of how after_commit callbacks are sequenced.
@@ -21,6 +26,7 @@ module V7CMS
     def report_static_site_change
       return if destroyed_by_association
 
+      before_static_change_report if respond_to?(:before_static_change_report, true)
       V7CMS::StaticSite.changed(self)
     ensure
       after_static_change_reported if respond_to?(:after_static_change_reported)
