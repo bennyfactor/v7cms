@@ -112,7 +112,7 @@ RSpec.describe V7CMS::StaticSite do
 
       result = described_class.build_all
 
-      expect(result[:built]).to contain_exactly('/', '/posts/a')
+      expect(result[:built]).to contain_exactly('/', '/404.html', '/posts/a')
       expect(Dir.glob('posts/*/index.html', base: root)).to eq(['posts/a/index.html'])
       expect(File.read(File.join(root, 'posts/a/index.html'))).to include('content of a')
     end
@@ -192,6 +192,7 @@ RSpec.describe V7CMS::StaticSite do
       expect(V7CMS::Theme.count).to eq(0)
       expect(renderer).to receive(:render).with('/').once.and_call_original
       allow(renderer).to receive(:render).with(a_string_starting_with('/pages/')).and_call_original
+      allow(renderer).to receive(:render).with('/404.html').and_call_original
       allow(renderer).to receive(:render).with(a_string_starting_with('/posts/')).and_call_original
 
       described_class.build_all

@@ -6,11 +6,11 @@ module V7CMS
     # published posts, and the published pages (standard and layout pages).
     # The feeds and the sitemap are built too, but only once the site URL is set:
     # they need absolute URLs, and a build has no request to take them from.
-    # Later roadmap sections add 404 here.
+    # The not-found page is built too, as 404.html: Apache shows it for any URL the app does not serve.
     module Manifest
       # The only top-level directories under public/ the builder writes to or
       # removes from, plus the only files it writes at the top level (the home
-      # page and the sitemap) and in feed/ (the two feeds). The feed and sitemap
+      # page, the 404 page and the sitemap) and in feed/ (the two feeds). The feed and sitemap
       # files end in .built on purpose: no built file may have the path of a URL
       # the app routes (/feed/rss, /sitemap), because Sinatra serves a file in
       # its public folder before it runs any route, which would freeze the feed.
@@ -19,7 +19,8 @@ module V7CMS
       # else in feed/, is ever written or deleted.
       OWNED_DIRS = %w[posts pages].freeze
       ROOT_FILE = 'index.html'
-      ROOT_FILES = [ROOT_FILE, 'sitemap.built'].freeze
+      NOT_FOUND_FILE = '404.html'
+      ROOT_FILES = [ROOT_FILE, NOT_FOUND_FILE, 'sitemap.built'].freeze
       FEED_FILES = %w[feed/rss.built feed/atom.built].freeze
       OWNED_GLOBS = (OWNED_DIRS.map { |dir| "#{dir}/**/index.html" } + ROOT_FILES + FEED_FILES).freeze
       FEED_AND_SITEMAP_PATHS = %w[/feed/rss /feed/atom /sitemap.xml].freeze
@@ -42,6 +43,8 @@ module V7CMS
         case path
         when '/'
           ROOT_FILE
+        when '/404.html'
+          NOT_FOUND_FILE
         when '/feed/rss'
           'feed/rss.built'
         when '/feed/atom'
@@ -56,7 +59,7 @@ module V7CMS
       end
 
       def paths
-        (['/'] + post_paths + page_paths + feed_paths).select { |path| file_for(path) }
+        (['/', '/404.html'] + post_paths + page_paths + feed_paths).select { |path| file_for(path) }
       end
 
       # False for the feeds and the sitemap while the Site URL is blank.

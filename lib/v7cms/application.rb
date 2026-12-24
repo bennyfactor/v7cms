@@ -291,6 +291,14 @@ module V7CMS
       erb :index
     end
 
+    # The not-found page, built to public/404.html for Apache to show. A static
+    # build request answers 200 so the builder accepts it; any other request
+    # answers 404 with the same body a missing page gets.
+    get '/404.html' do
+      status env['v7cms.static_build'] ? 200 : 404
+      not_found_page
+    end
+
     # View a single post by slug
     get '/posts/:slug' do
       @post = V7CMS::Post.find_by(slug: params[:slug])
@@ -2406,18 +2414,7 @@ module V7CMS
           content_type :json
           { error: 'Not found' }.to_json
         else
-          # Check for custom error page file (.html, .shtml, .php)
-          error_file = self.class.find_error_page(404)
-          if error_file
-            content_type :html
-            File.read(error_file)
-          else
-            # Fall back to ERB template
-            content_type :html
-            @settings = V7CMS::Setting.instance
-            @title = '404 - Page Not Found'
-            erb :'404'
-          end
+          not_found_page
         end
       end
       # If body was already set by the route, just return it as-is
@@ -2426,6 +2423,29 @@ module V7CMS
     # =========================================================================
     # Helper Methods
     # =========================================================================
+
+    # The body of the not-found page: a custom error page file (.html, .shtml,
+    # .php) if the project has one, else the 404 template in the layout. It
+    # depends only on the site's content and settings, never on the request, so
+    # the builder can write it to public/404.html.
+    def not_found_page
+      content_type :html
+      error_file = self.class.find_error_page(404)
+      return File.read(error_file) if error_file
+
+      @settings = V7CMS::Setting.instance
+      @title = '404 - Page Not Found'
+      erb :'404'
+    end
+
+    # /404.html is answered by its route, never by a file in the public folder:
+    # the builder's own request must render the page afresh, and a visitor must
+    # get status 404 even once the built file exists.
+    def static!(*)
+      return if request.path_info == '/404.html'
+
+      super
+    end
 
     def openapi_spec_json
       docs_path = File.join(V7CMS.gem_root, 'app', 'docs', 'api_docs.rb')

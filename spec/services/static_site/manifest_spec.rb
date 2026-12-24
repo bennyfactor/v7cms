@@ -46,24 +46,51 @@ RSpec.describe V7CMS::StaticSite::Manifest do
       V7CMS::Page.create!(title: 'Child', slug: 'child', content: 'x', parent: parent).publish!
       V7CMS::Page.create!(title: 'Blog', slug: 'blog', content: 'x', page_type: 'blog_list').publish!
 
-      expect(described_class.paths).to contain_exactly('/', '/posts/live', '/pages/parent', '/pages/parent/child', '/pages/blog')
+      expect(described_class.paths).to contain_exactly('/', '/404.html', '/posts/live', '/pages/parent', '/pages/parent/child', '/pages/blog')
     end
 
-    it 'lists the home page even when the site is empty' do
-      expect(described_class.paths).to eq(['/'])
+    it 'lists the home page and the 404 page even when the site is empty' do
+      expect(described_class.paths).to eq(%w[/ /404.html])
     end
 
     it 'leaves out an unpublished layout page' do
       V7CMS::Page.create!(title: 'Blog', slug: 'blog', content: 'x', page_type: 'blog_list')
 
-      expect(described_class.paths).to eq(['/'])
+      expect(described_class.paths).to eq(%w[/ /404.html])
     end
 
     it 'leaves out paths that cannot be built' do
       V7CMS::Post.create!(title: 'Dots', slug: 'a.b', content: 'x').publish!
       V7CMS::Post.create!(title: 'Fine', slug: 'fine', content: 'x').publish!
 
-      expect(described_class.paths).to contain_exactly('/', '/posts/fine')
+      expect(described_class.paths).to contain_exactly('/', '/404.html', '/posts/fine')
+    end
+  end
+
+  describe 'the not-found page' do
+    it 'maps /404.html to the root file 404.html' do
+      expect(described_class.file_for('/404.html')).to eq('404.html')
+    end
+
+    it 'maps nothing else near it' do
+      %w[/404 /404.html/ /404.htm /404.html.bak /x/404.html /pages/404.html /404.built].each do |path|
+        expect(described_class.file_for(path)).to be_nil, "expected nil for #{path}"
+      end
+    end
+
+    it 'lists it in paths, with or without the site URL' do
+      expect(described_class.paths).to include('/404.html')
+      V7CMS::Setting.instance.update!(site_url: 'https://example.com')
+      expect(described_class.paths).to include('/404.html')
+    end
+
+    it 'is buildable while the site URL is blank' do
+      expect(described_class.buildable?('/404.html')).to be(true)
+    end
+
+    it 'is owned at the top level' do
+      expect(described_class::ROOT_FILES).to include('404.html')
+      expect(described_class::OWNED_GLOBS).to include('404.html')
     end
   end
 
@@ -81,17 +108,17 @@ RSpec.describe V7CMS::StaticSite::Manifest do
     end
 
     it 'lists them in paths only when the site URL is set' do
-      expect(described_class.paths).to eq(['/'])
+      expect(described_class.paths).to eq(%w[/ /404.html])
 
       V7CMS::Setting.instance.update!(site_url: 'https://example.com')
-      expect(described_class.paths).to eq(%w[/ /feed/rss /feed/atom /sitemap.xml])
+      expect(described_class.paths).to eq(%w[/ /404.html /feed/rss /feed/atom /sitemap.xml])
 
       V7CMS::Setting.instance.update!(site_url: '')
-      expect(described_class.paths).to eq(['/'])
+      expect(described_class.paths).to eq(%w[/ /404.html])
     end
 
-    it 'owns exactly the feed files, the sitemap and the home page at the top level' do
-      expect(described_class::ROOT_FILES).to eq(%w[index.html sitemap.built])
+    it 'owns exactly the feed files, the sitemap, the home page and the 404 page at the top level' do
+      expect(described_class::ROOT_FILES).to eq(%w[index.html 404.html sitemap.built])
       expect(described_class::ROOT_FILES).to be_frozen
       expect(described_class::OWNED_GLOBS).to include('feed/rss.built', 'feed/atom.built', 'sitemap.built', 'index.html')
       expect(described_class::OWNED_GLOBS).not_to include(a_string_matching(%r{\Afeed/\*}))
