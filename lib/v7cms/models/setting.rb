@@ -17,9 +17,10 @@ module V7CMS
     SITE_URL_LABEL = '[a-z0-9](?:[a-z0-9-]*[a-z0-9])?'.freeze
     SITE_URL_FORMAT = %r{\Ahttps?://#{SITE_URL_LABEL}(?:\.#{SITE_URL_LABEL})*(?::(\d{1,5}))?\z}
     SITE_URL_MESSAGE = 'must be an http or https address with no path, for example https://example.com'.freeze
-    before_validation :normalize_site_url
-    validates :site_url, length: { maximum: 200 }
-    validate :site_url_must_be_an_address
+    # All three are skipped while the column does not exist (new code, old schema).
+    before_validation :normalize_site_url, if: -> { self.class.site_url_column? }
+    validates :site_url, length: { maximum: 200 }, if: -> { self.class.site_url_column? }
+    validate :site_url_must_be_an_address, if: -> { self.class.site_url_column? }
 
     validates :welcome_title, presence: true, length: { maximum: 200 }
     validates :welcome_subtitle, length: { maximum: 300 }

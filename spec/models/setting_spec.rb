@@ -548,6 +548,32 @@ RSpec.describe Setting do
     end
   end
 
+  describe 'before the site_url migration has run' do
+    before do
+      Setting.define_attribute_methods
+      allow(Setting).to receive_messages(site_url_column?: false, feeds_changed_at_column?: false)
+      # What the model would do with the column missing: the accessors do not exist.
+      # rubocop:disable RSpec/AnyInstance
+      allow_any_instance_of(Setting).to receive(:site_url).and_raise(NoMethodError, 'site_url')
+      allow_any_instance_of(Setting).to receive(:site_url=).and_raise(NoMethodError, 'site_url=')
+      # rubocop:enable RSpec/AnyInstance
+      Setting.clear_cache!
+    end
+
+    it 'creates, saves and resets the settings without touching site_url' do
+      expect { Setting.first_or_create! }.not_to raise_error
+      setting = Setting.first
+      expect { setting.update!(site_title: 'Renamed') }.not_to raise_error
+      expect { setting.reset_to_defaults! }.not_to raise_error
+      expect(setting.site_title).to eq('v7cms')
+    end
+
+    it 'reads the Site URL as blank and does not stamp feeds_changed_at' do
+      expect(Setting.first_or_create!.configured_site_url).to eq('')
+      expect { Setting.stamp_feeds_changed! }.not_to raise_error
+    end
+  end
+
   describe '.available_post_layouts' do
     it 'returns all built-in post layouts' do
       layouts = Setting.available_post_layouts
