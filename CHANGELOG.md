@@ -13,12 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Canonical, Open Graph and Twitter tags in the head of the home page, posts and pages, only when the Site URL is set. A page's canonical URL is always its `/pages/...` URL, including when it is visited at its vanity URL. A page's published hero image is the share image. The 404 page, the form page and admin pages have none
 
 ### Changed
-- `/feed/rss`, `/feed/atom` and `/sitemap.xml` are built as files (`public/feed/rss`, `public/feed/atom`, `public/sitemap`) once the Site URL is set, and Apache serves them without starting the app. They rebuild when a post is published, edited or removed, and `rake v7cms:build` prunes them. Without a Site URL the app still answers these URLs. The feed link in the page head is unchanged. **Needs the `.htaccess` regenerated**
+- `/feed/rss`, `/feed/atom` and `/sitemap.xml` are built as files (`public/feed/rss.built`, `public/feed/atom.built`, `public/sitemap.built`) once the Site URL is set, and Apache serves them without starting the app. They rebuild when a post is published, edited or removed, and `rake v7cms:build` prunes them. Without a Site URL the app still answers these URLs. The feed link in the page head is unchanged. **Needs the `.htaccess` regenerated**
 - The feeds use each post's published title and content and its published time, so a saved draft edit does not appear in the feed until it is published. Links in the feeds use the Site URL when it is set, instead of the request's host
 - A post slug with a space, `&` or a non-ASCII letter is percent-encoded the same way in the feeds, the sitemap and the canonical tag
 
 ### Upgrading
-Run `rake v7cms:install_migrations` and `rake db:migrate`, regenerate `.htaccess`, set the Site URL in the admin settings, then run `rake v7cms:build`. The generated `.gitignore` now lists `public/feed/` and `public/sitemap`; add them to an existing one.
+Run `rake v7cms:install_migrations` and `rake db:migrate`, regenerate `.htaccess`, set the Site URL in the admin settings, then run `rake v7cms:build`. The generated `.gitignore` now lists `public/feed/` and `public/sitemap.built`; add them to an existing one.
 
 ## [0.4.3] - 2026-12-20
 

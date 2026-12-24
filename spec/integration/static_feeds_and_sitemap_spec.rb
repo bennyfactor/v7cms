@@ -6,7 +6,7 @@ require 'active_support/testing/time_helpers'
 RSpec.describe 'Static feeds and sitemap', type: :request do
   include ActiveSupport::Testing::TimeHelpers
 
-  let(:files) { { '/feed/rss' => 'feed/rss', '/feed/atom' => 'feed/atom', '/sitemap.xml' => 'sitemap' } }
+  let(:files) { { '/feed/rss' => 'feed/rss.built', '/feed/atom' => 'feed/atom.built', '/sitemap.xml' => 'sitemap.built' } }
 
   let(:root) { V7CMS::StaticSite.root }
 
@@ -66,8 +66,8 @@ RSpec.describe 'Static feeds and sitemap', type: :request do
     it 'builds files equal to the dynamic bodies' do
       travel_to(Time.utc(2031, 1, 1)) { feed_bodies }
 
-      expect(built('feed/rss')).to eq(dynamic('/feed/rss'))
-      expect(built('feed/atom')).to eq(dynamic('/feed/atom'))
+      expect(built('feed/rss.built')).to eq(dynamic('/feed/rss'))
+      expect(built('feed/atom.built')).to eq(dynamic('/feed/atom'))
     end
 
     it 'stays clock-independent after the last post is unpublished' do
@@ -79,8 +79,8 @@ RSpec.describe 'Static feeds and sitemap', type: :request do
       travel_to(Time.utc(2032, 6, 1)) { second = feed_bodies }
 
       expect(second).to eq(first)
-      expect(built('feed/rss')).to eq(first[0])
-      expect(built('feed/atom')).to eq(first[1])
+      expect(built('feed/rss.built')).to eq(first[0])
+      expect(built('feed/atom.built')).to eq(first[1])
     end
   end
 
@@ -93,18 +93,18 @@ RSpec.describe 'Static feeds and sitemap', type: :request do
       publish_post(title: 'Second story', slug: 'second')
 
       expect_built_to_match_dynamic
-      expect(built('feed/rss')).to include('https://example.com/posts/second', '<rss version="2.0"')
-      expect(built('feed/atom')).to include('https://example.com/posts/second', 'http://www.w3.org/2005/Atom')
-      expect(built('sitemap')).to include('<loc>https://example.com/posts/second</loc>', '<urlset')
+      expect(built('feed/rss.built')).to include('https://example.com/posts/second', '<rss version="2.0"')
+      expect(built('feed/atom.built')).to include('https://example.com/posts/second', 'http://www.w3.org/2005/Atom')
+      expect(built('sitemap.built')).to include('<loc>https://example.com/posts/second</loc>', '<urlset')
       expect(snapshot.values.join).not_to include('elsewhere.test')
     end
 
     it 'adds a newly published post' do
       publish_post(title: 'Brand new story', slug: 'brand-new')
 
-      expect(built('feed/rss')).to include('Brand new story')
-      expect(built('feed/atom')).to include('Brand new story')
-      expect(built('sitemap')).to include('/posts/brand-new')
+      expect(built('feed/rss.built')).to include('Brand new story')
+      expect(built('feed/atom.built')).to include('Brand new story')
+      expect(built('sitemap.built')).to include('/posts/brand-new')
       expect_built_to_match_dynamic
     end
 
@@ -112,9 +112,9 @@ RSpec.describe 'Static feeds and sitemap', type: :request do
       post_record.update!(title: 'Retitled story', content: '<p>New body</p>')
       post_record.publish!
 
-      expect(built('feed/rss')).to include('Retitled story', 'New body')
-      expect(built('feed/atom')).to include('Retitled story', 'New body')
-      expect(built('feed/rss')).not_to include('Original title')
+      expect(built('feed/rss.built')).to include('Retitled story', 'New body')
+      expect(built('feed/atom.built')).to include('Retitled story', 'New body')
+      expect(built('feed/rss.built')).not_to include('Original title')
       expect_built_to_match_dynamic
     end
 
@@ -151,22 +151,22 @@ RSpec.describe 'Static feeds and sitemap', type: :request do
 
     it 'lists a page in the sitemap once it is published, and drops it when unpublished' do
       page = V7CMS::Page.create!(title: 'About', slug: 'about', content: '<p>About</p>')
-      expect(built('sitemap')).not_to include('/pages/about')
+      expect(built('sitemap.built')).not_to include('/pages/about')
 
       page.publish!
-      expect(built('sitemap')).to include('<loc>https://example.com/pages/about</loc>')
+      expect(built('sitemap.built')).to include('<loc>https://example.com/pages/about</loc>')
       expect_built_to_match_dynamic
 
       page.unpublish!
-      expect(built('sitemap')).not_to include('/pages/about')
+      expect(built('sitemap.built')).not_to include('/pages/about')
       expect_built_to_match_dynamic
     end
 
     it 'rebuilds the files with the site title when the settings change' do
       V7CMS::Setting.instance.update!(site_title: 'Renamed Site')
 
-      expect(built('feed/rss')).to include('Renamed Site')
-      expect(built('feed/atom')).to include('Renamed Site')
+      expect(built('feed/rss.built')).to include('Renamed Site')
+      expect(built('feed/atom.built')).to include('Renamed Site')
       expect_built_to_match_dynamic
     end
 
@@ -208,6 +208,54 @@ RSpec.describe 'Static feeds and sitemap', type: :request do
     end
   end
 
+  context 'when the builder root is the public folder the app serves static files from' do
+    around do |example|
+      previous = CMS.public_folder
+      CMS.set :public_folder, root
+      example.run
+    ensure
+      CMS.set :public_folder, previous
+    end
+
+    before { V7CMS::Setting.instance.update!(site_url: 'https://example.com') }
+
+    def paths_to_files
+      %w[/feed/rss /feed/atom /sitemap.xml].to_h { |path| [path, V7CMS::StaticSite::Manifest.file_for(path)] }
+    end
+
+    it 'keeps the built feeds and sitemap current after a second post is published' do
+      publish_post(title: 'First story', slug: 'first')
+      V7CMS::StaticSite.build_all
+      publish_post(title: 'Second story', slug: 'second')
+      V7CMS::StaticSite.build_all
+
+      paths_to_files.each_value do |relative|
+        expect(built(relative)).to include('/posts/second'), "expected #{relative} to list the second post"
+      end
+    end
+
+    it 'answers a request with a query string from the app, not from a built file' do
+      publish_post(title: 'First story', slug: 'first')
+      V7CMS::StaticSite.build_all
+      publish_post(title: 'Second story', slug: 'second')
+
+      env 'rack.session', {}
+      get '/feed/rss?x=1'
+      expect(last_response.body).to include('/posts/second')
+    end
+
+    it 'serves a published page with the slug sitemap at /sitemap' do
+      publish_post(title: 'First story', slug: 'first')
+      V7CMS::Page.create!(title: 'Sitemap', slug: 'sitemap', content: '<p>Our sitemap page</p>').publish!
+      V7CMS::StaticSite.build_all
+
+      env 'rack.session', {}
+      get '/sitemap'
+      expect(last_response.status).to eq(200)
+      expect(last_response.body).to include('Our sitemap page')
+    end
+  end
+
   context 'with the site URL blank' do
     it 'builds none of the three files, and the app still answers the feeds from the request host' do
       publish_post(title: 'A story', slug: 'a-story')
@@ -233,7 +281,7 @@ RSpec.describe 'Static feeds and sitemap', type: :request do
       result = V7CMS::StaticSite.build_all
 
       expect(files.values.map { |relative| built?(relative) }).to all(be(false))
-      expect(result[:removed]).to include('feed/rss', 'feed/atom', 'sitemap')
+      expect(result[:removed]).to include('feed/rss.built', 'feed/atom.built', 'sitemap.built')
     end
 
     it 'builds the files on the next full build once the site URL is set' do

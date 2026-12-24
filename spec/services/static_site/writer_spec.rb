@@ -117,50 +117,50 @@ RSpec.describe V7CMS::StaticSite::Writer do
       end
     end
 
-    it 'writes the sitemap and the two feed files, creating feed/ as needed' do
-      described_class.write('sitemap', 'map')
-      described_class.write('feed/rss', 'rss')
-      described_class.write('feed/atom', 'atom')
+    it 'writes the sitemap.built and the two feed files, creating feed/ as needed' do
+      described_class.write('sitemap.built', 'map')
+      described_class.write('feed/rss.built', 'rss')
+      described_class.write('feed/atom.built', 'atom')
 
-      expect(File.read(File.join(root, 'sitemap'))).to eq('map')
-      expect(File.read(File.join(root, 'feed/rss'))).to eq('rss')
-      expect(File.read(File.join(root, 'feed/atom'))).to eq('atom')
-      expect(Dir.children(root)).to contain_exactly('sitemap', 'feed')
-      expect(Dir.children(File.join(root, 'feed'))).to contain_exactly('rss', 'atom')
+      expect(File.read(File.join(root, 'sitemap.built'))).to eq('map')
+      expect(File.read(File.join(root, 'feed/rss.built'))).to eq('rss')
+      expect(File.read(File.join(root, 'feed/atom.built'))).to eq('atom')
+      expect(Dir.children(root)).to contain_exactly('sitemap.built', 'feed')
+      expect(Dir.children(File.join(root, 'feed'))).to contain_exactly('rss.built', 'atom.built')
     end
 
     it 'removes the feed directory with its last feed file, and leaves the root alone' do
-      described_class.write('feed/rss', 'rss')
-      described_class.delete('feed/rss')
+      described_class.write('feed/rss.built', 'rss')
+      described_class.delete('feed/rss.built')
 
       expect(Dir.exist?(File.join(root, 'feed'))).to be(false)
       expect(Dir.exist?(root)).to be(true)
     end
 
     it 'refuses any other name in the feed directory or at the root' do
-      %w[feed/other feed/rss.xml feed/rss/x feed/x/rss feed sitemap.xml sitemap/x feed/.htaccess feed/rss.tmp].each do |path|
+      %w[feed/other feed/rss.xml feed/rss feed/atom sitemap feed/rss.built.tmp feed/rss/x feed/x/rss feed sitemap.xml sitemap/x sitemap.built/x feed/.htaccess feed/rss.tmp].each do |path|
         expect { described_class.write(path, 'x') }.to raise_error(described_class::UnsafePath), "expected write(#{path}) refused"
         expect { described_class.delete(path) }.to raise_error(described_class::UnsafePath), "expected delete(#{path}) refused"
       end
       expect(Dir.children(root)).to be_empty
     end
 
-    it 'refuses a traversal path that resolves to the sitemap or a feed file' do
-      %w[posts/../sitemap pages/x/../../sitemap ./sitemap posts/../feed/rss feed/../feed/atom ./feed/rss feed/./rss].each do |path|
+    it 'refuses a traversal path that resolves to the sitemap.built or a feed file' do
+      %w[posts/../sitemap.built pages/x/../../sitemap.built ./sitemap.built posts/../feed/rss.built feed/../feed/atom.built ./feed/rss.built feed/./rss.built].each do |path|
         expect { described_class.write(path, 'x') }.to raise_error(described_class::UnsafePath), "expected write(#{path}) refused"
         expect { described_class.delete(path) }.to raise_error(described_class::UnsafePath), "expected delete(#{path}) refused"
       end
     end
 
-    it 'refuses the sitemap and the feed files when they are symlinks, or when feed is a symlinked directory' do
+    it 'refuses the sitemap.built and the feed files when they are symlinks, or when feed is a symlinked directory' do
       victim_dir = Dir.mktmpdir('v7cms_victim')
       File.write(File.join(victim_dir, 'victim'), 'original')
-      File.symlink(File.join(victim_dir, 'victim'), File.join(root, 'sitemap'))
+      File.symlink(File.join(victim_dir, 'victim'), File.join(root, 'sitemap.built'))
       File.symlink(victim_dir, File.join(root, 'feed'))
 
-      expect { described_class.write('sitemap', 'new') }.to raise_error(described_class::UnsafePath)
-      expect { described_class.delete('sitemap') }.to raise_error(described_class::UnsafePath)
-      expect { described_class.write('feed/rss', 'new') }.to raise_error(described_class::UnsafePath)
+      expect { described_class.write('sitemap.built', 'new') }.to raise_error(described_class::UnsafePath)
+      expect { described_class.delete('sitemap.built') }.to raise_error(described_class::UnsafePath)
+      expect { described_class.write('feed/rss.built', 'new') }.to raise_error(described_class::UnsafePath)
       expect(File.read(File.join(victim_dir, 'victim'))).to eq('original')
       expect(Dir.children(victim_dir)).to eq(['victim'])
     ensure

@@ -11,13 +11,16 @@ module V7CMS
       # The only top-level directories under public/ the builder writes to or
       # removes from, plus the only files it writes at the top level (the home
       # page and the sitemap) and in feed/ (the two feeds). The feed and sitemap
-      # files have no extension on purpose: the generated .htaccess answers 404
-      # for .xml inside subdirectories. Nothing else at the top level of
-      # public/, and nothing else in feed/, is ever written or deleted.
+      # files end in .built on purpose: no built file may have the path of a URL
+      # the app routes (/feed/rss, /sitemap), because Sinatra serves a file in
+      # its public folder before it runs any route, which would freeze the feed.
+      # They avoid .xml too: the generated .htaccess answers 404 for .xml inside
+      # subdirectories. Nothing else at the top level of public/, and nothing
+      # else in feed/, is ever written or deleted.
       OWNED_DIRS = %w[posts pages].freeze
       ROOT_FILE = 'index.html'
-      ROOT_FILES = [ROOT_FILE, 'sitemap'].freeze
-      FEED_FILES = %w[feed/rss feed/atom].freeze
+      ROOT_FILES = [ROOT_FILE, 'sitemap.built'].freeze
+      FEED_FILES = %w[feed/rss.built feed/atom.built].freeze
       OWNED_GLOBS = (OWNED_DIRS.map { |dir| "#{dir}/**/index.html" } + ROOT_FILES + FEED_FILES).freeze
       FEED_AND_SITEMAP_PATHS = %w[/feed/rss /feed/atom /sitemap.xml].freeze
 
@@ -40,11 +43,11 @@ module V7CMS
         when '/'
           ROOT_FILE
         when '/feed/rss'
-          'feed/rss'
+          'feed/rss.built'
         when '/feed/atom'
-          'feed/atom'
+          'feed/atom.built'
         when '/sitemap.xml'
-          'sitemap'
+          'sitemap.built'
         when POST_PATH
           "posts/#{Regexp.last_match(1)}/index.html"
         when PAGE_PATH

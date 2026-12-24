@@ -68,14 +68,14 @@ RSpec.describe V7CMS::StaticSite::Manifest do
   end
 
   describe 'feeds and sitemap' do
-    it 'maps exactly the three paths to extensionless files' do
-      expect(described_class.file_for('/feed/rss')).to eq('feed/rss')
-      expect(described_class.file_for('/feed/atom')).to eq('feed/atom')
-      expect(described_class.file_for('/sitemap.xml')).to eq('sitemap')
+    it 'maps exactly the three paths to .built files' do
+      expect(described_class.file_for('/feed/rss')).to eq('feed/rss.built')
+      expect(described_class.file_for('/feed/atom')).to eq('feed/atom.built')
+      expect(described_class.file_for('/sitemap.xml')).to eq('sitemap.built')
     end
 
     it 'maps nothing else near them' do
-      %w[/feed /feed/ /feed/rss/ /feed/other /feed/rss/x /sitemap /sitemap.xml/ /feed/rss.xml /sitemap.xml.gz].each do |path|
+      %w[/feed /feed/ /feed/rss/ /feed/other /feed/rss/x /sitemap /sitemap.xml/ /feed/rss.xml /sitemap.xml.gz /feed/rss.built /sitemap.built].each do |path|
         expect(described_class.file_for(path)).to be_nil, "expected nil for #{path}"
       end
     end
@@ -91,9 +91,9 @@ RSpec.describe V7CMS::StaticSite::Manifest do
     end
 
     it 'owns exactly the feed files, the sitemap and the home page at the top level' do
-      expect(described_class::ROOT_FILES).to eq(%w[index.html sitemap])
+      expect(described_class::ROOT_FILES).to eq(%w[index.html sitemap.built])
       expect(described_class::ROOT_FILES).to be_frozen
-      expect(described_class::OWNED_GLOBS).to include('feed/rss', 'feed/atom', 'sitemap', 'index.html')
+      expect(described_class::OWNED_GLOBS).to include('feed/rss.built', 'feed/atom.built', 'sitemap.built', 'index.html')
       expect(described_class::OWNED_GLOBS).not_to include(a_string_matching(%r{\Afeed/\*}))
     end
   end

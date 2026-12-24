@@ -91,9 +91,9 @@ RSpec.describe HtaccessGenerator do
 
     describe 'pre-built feeds and sitemap rules' do
       def lines = template.lines.map(&:chomp)
-      def rss_rule = 'RewriteRule ^feed/rss$ /public/feed/rss [L,E=static_xml:1]'
-      def atom_rule = 'RewriteRule ^feed/atom$ /public/feed/atom [L,E=static_xml:1]'
-      def sitemap_rule = 'RewriteRule ^sitemap\.xml$ /public/sitemap [L,E=static_xml:1]'
+      def rss_rule = 'RewriteRule ^feed/rss$ /public/feed/rss.built [L,E=static_xml:1]'
+      def atom_rule = 'RewriteRule ^feed/atom$ /public/feed/atom.built [L,E=static_xml:1]'
+      def sitemap_rule = 'RewriteRule ^sitemap\.xml$ /public/sitemap.built [L,E=static_xml:1]'
       def vanity_rule = 'RewriteRule ^([a-z0-9-]+(/[a-z0-9-]+)*)/?$ /public/pages/$1/index.html [L]'
 
       it 'serves each built file only when it exists, and the feeds only without a query string' do
@@ -101,9 +101,9 @@ RSpec.describe HtaccessGenerator do
         atom = lines.index(atom_rule)
         sitemap = lines.index(sitemap_rule)
 
-        expect(lines[rss - 2, 2]).to eq(['RewriteCond %{QUERY_STRING} ^$', 'RewriteCond %{DOCUMENT_ROOT}/public/feed/rss -f'])
-        expect(lines[atom - 2, 2]).to eq(['RewriteCond %{QUERY_STRING} ^$', 'RewriteCond %{DOCUMENT_ROOT}/public/feed/atom -f'])
-        expect(lines[sitemap - 1]).to eq('RewriteCond %{DOCUMENT_ROOT}/public/sitemap -f')
+        expect(lines[rss - 2, 2]).to eq(['RewriteCond %{QUERY_STRING} ^$', 'RewriteCond %{DOCUMENT_ROOT}/public/feed/rss.built -f'])
+        expect(lines[atom - 2, 2]).to eq(['RewriteCond %{QUERY_STRING} ^$', 'RewriteCond %{DOCUMENT_ROOT}/public/feed/atom.built -f'])
+        expect(lines[sitemap - 1]).to eq('RewriteCond %{DOCUMENT_ROOT}/public/sitemap.built -f')
       end
 
       it 'comes after the redirects and the home page rule and before the vanity and FastCGI rules' do
@@ -131,9 +131,9 @@ RSpec.describe HtaccessGenerator do
 
       it 'sets the content types by file name' do
         {
-          'rss' => 'application/rss+xml; charset=utf-8',
-          'atom' => 'application/atom+xml; charset=utf-8',
-          'sitemap' => 'application/xml; charset=utf-8',
+          'rss.built' => 'application/rss+xml; charset=utf-8',
+          'atom.built' => 'application/atom+xml; charset=utf-8',
+          'sitemap.built' => 'application/xml; charset=utf-8',
         }.each do |name, type|
           expect(template).to include(%(<Files "#{name}">\n    ForceType "#{type}"\n</Files>))
         end
