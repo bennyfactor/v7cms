@@ -1701,8 +1701,8 @@
                                 </div>
 
                                 <div>
-                                    <label class="block text-sm font-medium mb-2">Site URL</label>
-                                    <input type="text" x-model="settings.site_url"
+                                    <label for="settings-site-url" class="block text-sm font-medium mb-2">Site URL</label>
+                                    <input type="text" id="settings-site-url" x-model="settings.site_url"
                                            @blur="markTouched('settings', 'site_url'); validateSettings()"
                                            @input="touchedFields.settings.has('site_url') && validateSettings()"
                                            :class="{
