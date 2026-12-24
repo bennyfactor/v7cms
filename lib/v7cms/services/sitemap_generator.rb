@@ -44,7 +44,7 @@ module V7CMS
     end
 
     def posts
-      V7CMS::Post.published.includes(:published_version).order(:slug)
+      V7CMS::Post.published.includes(:published_version).order(:slug).select(&:addressable_slug?)
     end
 
     def pages

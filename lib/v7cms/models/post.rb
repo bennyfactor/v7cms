@@ -97,6 +97,13 @@ module V7CMS
       published_version_id.present?
     end
 
+    # Whether a public URL can reach this post. `/posts/a/b` does not match the
+    # post route and `/posts/..` is normalized away before routing. Slugs are not
+    # validated, so such slugs can exist; the sitemap leaves them out.
+    def addressable_slug?
+      slug.present? && !slug.include?('/') && !['.', '..'].include?(slug)
+    end
+
     private
 
     def remember_previous_slug

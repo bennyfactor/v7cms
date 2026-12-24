@@ -86,4 +86,17 @@ RSpec.describe SitemapGenerator do
     expect(xml).to include('https://example.com/posts/a%26b%27c%3Cd%3Ee%20f%C3%A9')
     expect(doc.xpath('//s:url/s:loc', ns).map(&:text)).to include('https://example.com/posts/a%26b%27c%3Cd%3Ee%20f%C3%A9')
   end
+
+  it 'leaves out posts whose slug cannot be addressed, and keeps slugs with spaces, & or non-ASCII characters' do
+    ['a/b', '.', '..', 'ok'].each { |slug| publish_post(slug) }
+    ['with space', 'x&y', "caf\u00e9"].each { |slug| publish_post(slug) }
+
+    expect(locs).to eq(%w[
+                         https://example.com/
+                         https://example.com/posts/caf%C3%A9
+                         https://example.com/posts/ok
+                         https://example.com/posts/with%20space
+                         https://example.com/posts/x%26y
+                       ])
+  end
 end
