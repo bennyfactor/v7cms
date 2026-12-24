@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The feeds use each post's published title and content and its published time, so a saved draft edit does not appear in the feed until it is published. Links in the feeds use the Site URL when it is set, instead of the request's host
 - A post slug with a space, `&` or a non-ASCII letter is percent-encoded the same way in the feeds, the sitemap and the canonical tag
 - The feeds' own timestamp (RSS `lastBuildDate`, Atom `updated`) now also advances when a post is unpublished, deleted or renamed while published, and when the settings change; it never moves backwards. A new `feeds_changed_at` setting column holds the stamp (run `rake db:migrate`)
+- The sitemap leaves `<lastmod>` out for layout pages (blog lists and the like), which change when posts do, not when the page is republished
 - A migration records the live hero image on each page version published before the image was recorded, so a draft hero edit no longer shows publicly on those pages
 
 ### Upgrading

@@ -7,7 +7,9 @@ module V7CMS
   # published page as absolute URLs under the site URL. The order is stable
   # (posts by slug, pages by full path) so the same site always produces the
   # same bytes. lastmod is the time the live version was published, so saving
-  # a draft changes nothing. All text goes through the XML builder.
+  # a draft changes nothing. A layout page (a blog list, say) shows posts, so
+  # it changes with them and not with a new version of its own: it has no
+  # lastmod. All text goes through the XML builder.
   class SitemapGenerator
     NAMESPACE = 'http://www.sitemaps.org/schemas/sitemap/0.9'
 
@@ -26,16 +28,18 @@ module V7CMS
       xml.urlset xmlns: NAMESPACE do
         xml.url { xml.loc "#{@base_url}/" }
         posts.each { |post| entry(xml, "/posts/#{post.slug}", post.published_version) }
-        pages.each { |page| entry(xml, "/pages/#{page.full_slug_path}", page.published_version) }
+        pages.each do |page|
+          entry(xml, "/pages/#{page.full_slug_path}", page.published_version, lastmod: !page.uses_layout_template?)
+        end
       end
     end
 
     private
 
-    def entry(xml, path, version)
+    def entry(xml, path, version, lastmod: true)
       xml.url do
         xml.loc "#{@base_url}#{V7CMS::StaticSite::Renderer.encode_path(path)}"
-        xml.lastmod version.created_at.utc.iso8601
+        xml.lastmod version.created_at.utc.iso8601 if lastmod
       end
     end
 

@@ -59,6 +59,18 @@ RSpec.describe SitemapGenerator do
     expect(lastmods['https://example.com/pages/timed-page']).to eq('2031-06-07T08:09:10Z')
   end
 
+  it 'leaves lastmod out for layout pages, which change when posts do, and keeps it for standard pages' do
+    layout = Page.create!(title: 'Blog', slug: 'blog', page_type: 'blog_list').tap(&:publish!)
+    standard = Page.create!(title: 'About', slug: 'about', content: 'x').tap(&:publish!)
+
+    expect(layout).to be_uses_layout_template
+    urls = doc.xpath('//s:url', ns).to_h { |u| [u.at_xpath('s:loc', ns).text, u.at_xpath('s:lastmod', ns)] }
+    expect(urls).to have_key('https://example.com/pages/blog')
+    expect(urls['https://example.com/pages/blog']).to be_nil
+    expect(urls['https://example.com/pages/about']).not_to be_nil
+    expect(standard.published_version.created_at).to be_present
+  end
+
   it 'does not follow a saved draft' do
     post = publish_post('steady')
     before = described_class.new(base_url: 'https://example.com').generate
