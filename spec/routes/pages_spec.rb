@@ -37,10 +37,31 @@ RSpec.describe 'Pages API', type: :request do
       expect(last_response.body).to include('Services')
     end
 
-    it 'resolves unique leaf slug without full path' do
+    it 'does not resolve a child page by its slug alone' do
       get '/pages/web-dev'
+      expect(last_response.status).to eq(404)
+    end
+
+    it 'does not resolve a child page by its slug alone at a vanity URL' do
+      get '/web-dev'
+      expect(last_response.status).to eq(404)
+    end
+
+    it 'resolves a child page at its full path under /pages' do
+      get '/pages/services/web-dev'
       expect(last_response).to be_ok
-      expect(last_response.body).to include('Web Dev')
+    end
+
+    it 'resolves a child page at its full path as a vanity URL' do
+      get '/services/web-dev'
+      expect(last_response).to be_ok
+    end
+
+    it 'sends a short URL to the full path when a redirect exists' do
+      Redirect.create!(short_path: '/web-dev', target_path: '/services/web-dev')
+      get '/web-dev'
+      expect(last_response.status).to eq(301)
+      expect(last_response.headers['Location']).to end_with('/services/web-dev')
     end
 
     it 'tolerates a trailing slash on hierarchical page paths' do

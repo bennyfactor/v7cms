@@ -2964,15 +2964,9 @@ module V7CMS
     end
 
     def resolve_page(slug_path)
-      page = V7CMS::Page.published.find_by(full_slug_path: slug_path)
-      return page if page
-
-      # Only allow leaf-slug fallback for single-segment paths
-      # Multi-segment paths must match full_slug_path exactly
-      return nil if slug_path.include?('/')
-
-      candidates = V7CMS::Page.published.where(slug: slug_path).limit(2).to_a
-      candidates.length == 1 ? candidates.first : nil
+      # A page is reachable only at its full path. A child page has no short
+      # URL unless a Redirect gives it one.
+      V7CMS::Page.published.find_by(full_slug_path: slug_path)
     end
 
     def extract_theme_from_model(theme)
