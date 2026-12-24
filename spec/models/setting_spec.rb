@@ -538,6 +538,14 @@ RSpec.describe Setting do
       setting.reset_to_defaults!
       expect(setting.layout_post).to eq('standard')
     end
+
+    it 'clears the site URL' do
+      setting = Setting.instance
+      setting.update!(site_url: 'https://example.com')
+      setting.reset_to_defaults!
+      expect(setting.site_url).to eq('')
+      expect(setting.reload.site_url).to eq('')
+    end
   end
 
   describe '.available_post_layouts' do

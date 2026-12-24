@@ -167,7 +167,7 @@ module V7CMS
 
     # Reset to default values
     def reset_to_defaults!
-      update!(
+      defaults = {
         site_title: 'v7cms',
         site_tagline: 'A minimal, modern content management system',
         site_author: '',
@@ -187,7 +187,10 @@ module V7CMS
         layout_homepage: 'blog_list',
         layout_post: 'standard',
         max_upload_size: 10_485_760
-      )
+      }
+      # The column does not exist between new code going live and db:migrate.
+      defaults[:site_url] = '' if self.class.site_url_column?
+      update!(defaults)
     end
 
     private
