@@ -29,6 +29,7 @@ module V7CMS
         return post_paths(record) if record.is_a?(V7CMS::Post)
         return list_paths if record.is_a?(V7CMS::Tag) || record.is_a?(V7CMS::PostTag)
         return comment_paths(record) if record.is_a?(V7CMS::Comment)
+        return redirect_paths(record) if record.is_a?(V7CMS::Redirect)
 
         []
       end
@@ -42,6 +43,14 @@ module V7CMS
       def comment_paths(comment)
         ids = [comment.post_id, *comment.static_stale_post_ids].compact.uniq
         V7CMS::Post.where(id: ids).map { |post| "/posts/#{post.slug}" }.uniq.select { |path| Manifest.file_for(path) }
+      end
+
+      # A redirect takes over its short path: the app answers 301 there, so a
+      # built file for that path (the sitemap is the one case) is removed, and
+      # it has to be built again once the redirect is deleted or moved away.
+      def redirect_paths(redirect)
+        paths = [redirect.short_path, *redirect.previous_changes['short_path']]
+        paths.compact.uniq.select { |path| Manifest.file_for(path) }
       end
 
       # The home page and every published page that uses a layout template.

@@ -295,4 +295,34 @@ RSpec.describe 'Static feeds and sitemap', type: :request do
       expect_built_to_match_dynamic
     end
   end
+
+  describe 'a custom redirect for /sitemap.xml' do
+    before { V7CMS::Setting.instance.update!(site_url: 'https://example.com') }
+
+    it 'removes the built sitemap while the redirect exists and builds it again once it is gone' do
+      publish_post(title: 'A story', slug: 'a-story')
+      expect(built?('sitemap.built')).to be(true)
+
+      redirect = V7CMS::Redirect.create!(short_path: '/sitemap.xml', target_path: '/elsewhere')
+      expect(built?('sitemap.built')).to be(false)
+
+      redirect.destroy!
+      expect(built('sitemap.built')).to include('https://example.com/posts/a-story')
+    end
+
+    it 'builds the sitemap again when the redirect is moved to another path' do
+      publish_post(title: 'A story', slug: 'a-story')
+      redirect = V7CMS::Redirect.create!(short_path: '/sitemap.xml', target_path: '/elsewhere')
+      expect(built?('sitemap.built')).to be(false)
+
+      redirect.update!(short_path: '/old-sitemap')
+      expect(built?('sitemap.built')).to be(true)
+    end
+
+    it 'leaves the built files alone for a redirect on an unrelated path' do
+      publish_post(title: 'A story', slug: 'a-story')
+      expect(V7CMS::StaticSite::ChangeMap.paths_for(V7CMS::Redirect.create!(short_path: '/old', target_path: '/new'))).to eq([])
+      expect(built?('sitemap.built')).to be(true)
+    end
+  end
 end
