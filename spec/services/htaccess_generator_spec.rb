@@ -219,6 +219,21 @@ RSpec.describe HtaccessGenerator do
          'RewriteRule ^ - [R=404,L]',]
       end
 
+      def public_files_block
+        ['# Any other file the site keeps in public/ (a favicon, images) is served from',
+         '# there. The not-found page is left out: it must answer with status 404.',
+         'RewriteCond %{REQUEST_URI} !^/404\.html$',
+         'RewriteCond %{REQUEST_FILENAME} !-f',
+         'RewriteCond %{DOCUMENT_ROOT}/public/$1 -f',
+         'RewriteRule ^(.+)$ /public/$1 [L]',]
+      end
+
+      it 'blocks template source: the views directory and .erb files' do
+        expect(lines).to include('RedirectMatch 404 ^/(db|spec|config|app|lib|test|bin|tmp|log|vendor|views)/')
+        expect(lines).to include('RedirectMatch 404 \.(rb|ru|rake|erb)$')
+        expect(lines).to include('<FilesMatch "\.(rb|ru|rake|erb)$">')
+      end
+
       it 'keeps the list of app prefixes in one constant' do
         expect(HtaccessGenerator::APP_PREFIXES).to eq(%w[api auth forms upload health feed posts pages])
         expect(HtaccessGenerator::APP_PREFIXES).to be_frozen
@@ -239,9 +254,17 @@ RSpec.describe HtaccessGenerator do
         app = lines.index(app_block.first)
 
         expect(app).to be > vanity
-        expect(lines[app, app_block.size]).to eq(app_block)
-        expect(lines[app + app_block.size + 1, not_found_block.size]).to eq(not_found_block)
+        expect(lines[lines.size - not_found_block.size, not_found_block.size]).to eq(not_found_block)
         expect(lines.index('RewriteRule ^$ /index.fcgi/ [QSA,E=is_fcgi_request:1,L]')).to be < app
+      end
+
+      it 'serves other files kept in public/ after the app block, then stops for a missing not-found page' do
+        public_files = lines.index(public_files_block.first)
+        guard = lines.index('RewriteRule ^public/404\.html$ - [L]')
+
+        expect(public_files).to eq(lines.index(app_block.first) + app_block.size + 1)
+        expect(lines[public_files, public_files_block.size]).to eq(public_files_block)
+        expect(guard).to be_between(public_files, lines.size - not_found_block.size)
       end
 
       it 'no longer sends every other path to the app' do

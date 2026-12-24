@@ -30,8 +30,8 @@ RedirectMatch 404 ^(?!/\.well-known/).*/\.
 # This matches files like secrets.txt, credentials.json but NOT /auth/ paths
 RedirectMatch 404 /(secret|credential|password|token|key)s?\.(txt|json|yml|yaml|xml|ini|conf)$
 
-# Block Ruby source files - return 404 for .rb, .ru, .rake files
-RedirectMatch 404 \.(rb|ru|rake)$
+# Block Ruby source files and templates - return 404 for .rb, .ru, .rake, .erb files
+RedirectMatch 404 \.(rb|ru|rake|erb)$
 
 # Block configuration files - YAML, JSON, INI, CONF
 # (The feeds are served by the app, or from pre-built .built files, so no exemption is needed)
@@ -60,7 +60,7 @@ RedirectMatch 404 \.(lock)$
 RedirectMatch 404 /(?i)(gemfile|rakefile|dockerfile|docker-compose|readme|license|changelog|makefile)
 
 # Block entire sensitive directories (db/, spec/, config/, app/, lib/, test/, bin/)
-RedirectMatch 404 ^/(db|spec|config|app|lib|test|bin|tmp|log|vendor)/
+RedirectMatch 404 ^/(db|spec|config|app|lib|test|bin|tmp|log|vendor|views)/
 
 # Block editor/IDE files
 RedirectMatch 404 \.(sublime-project|sublime-workspace|code-workspace|iml|idea)$
@@ -84,7 +84,7 @@ RedirectMatch 404 \.(sublime-project|sublime-workspace|code-workspace|iml|idea)$
 </FilesMatch>
 
 # Protect Ruby source files (double protection)
-<FilesMatch "\.(rb|ru|rake)$">
+<FilesMatch "\.(rb|ru|rake|erb)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -295,6 +295,17 @@ RewriteCond %{REQUEST_URI} ^/api-docs\.html$
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^(.*)$ /index.fcgi/$1 [QSA,E=is_fcgi_request:1,L]
+
+# Any other file the site keeps in public/ (a favicon, images) is served from
+# there. The not-found page is left out: it must answer with status 404.
+RewriteCond %{REQUEST_URI} !^/404\.html$
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{DOCUMENT_ROOT}/public/$1 -f
+RewriteRule ^(.+)$ /public/$1 [L]
+
+# Before the site has been built there is no not-found page. Stop here so
+# Apache answers with its own plain 404 and does not look for the page again.
+RewriteRule ^public/404\.html$ - [L]
 
 # Anything else that is not a real file or directory does not exist. Apache
 # answers 404 with the pre-built page, without starting the app.
