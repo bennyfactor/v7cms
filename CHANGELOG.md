@@ -5,6 +5,22 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.5] - 2026-12-23
+
+### Added
+- A pre-built 404 page, `public/404.html`, rendered from the same page the app shows for a missing URL (the route `/404.html` answers 404 to a visitor and 200 to the builder). It is rebuilt with every site-wide change. Apache shows it for any URL that does not exist, without starting the app
+
+### Changed
+- Apache starts the app only for the app's own prefixes (`/api`, `/auth`, `/forms`, `/upload`, `/health`, `/feed`, `/posts`, `/pages`) and `/api-docs.html`. Any other path that is not a real file, directory or built page is answered 404 by Apache with the pre-built page, so bots asking for `/wp-login.php` and similar no longer start Ruby. The list of prefixes lives in one place, `HtaccessGenerator::APP_PREFIXES`, and a spec fails if the app gains a route that Apache would not send to it. **Needs the `.htaccess` regenerated**
+- **Behaviour change:** the short-slug fallback is removed. A child page was reachable at `/child` and `/pages/child` as well as `/parent/child` whenever its slug was unique; now it is reachable only at its full path, and `/child` is a 404. To keep an old short URL working, add a redirect from `/child` to `/parent/child`
+
+### Fixed
+- A redirect for `/sitemap.xml` that was moved and saved again in the same transaction no longer leaves the sitemap unbuilt: every short path the redirect had is remembered until the change is reported
+- A redirect stored as `/sitemap.xml/` (a row saved before trailing slashes were normalized) is now recognised when it is deleted or moved, so the sitemap is built again
+
+### Upgrading
+Regenerate `.htaccess` and run `rake v7cms:build`. Until the build has run Apache answers unknown URLs with its own plain 404. A site that keeps `public/` in git should ignore `public/404.html` (the generated `.gitignore` now lists it). Add redirects for any child-page short URLs you still want.
+
 ## [0.4.4] - 2026-12-23
 
 ### Added
