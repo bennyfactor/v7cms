@@ -382,6 +382,11 @@ module V7CMS
     # Sitemap - generated dynamically at /sitemap.xml once the site URL is set
     # (it needs absolute URLs, and a build has no request to take them from).
     get '/sitemap.xml' do
+      # The before filter skips paths with a dot, so a stored redirect for this
+      # path is applied here (Apache applies redirects before anything else).
+      redirect_record = find_redirect(request.path_info)
+      redirect redirect_record.target_path, 301 if redirect_record
+
       site_url = V7CMS::Setting.instance.configured_site_url
       halt 404 if site_url.blank?
 

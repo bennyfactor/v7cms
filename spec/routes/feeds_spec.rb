@@ -79,6 +79,26 @@ RSpec.describe 'Feed Routes', type: :request do
     end
   end
 
+  describe 'a custom redirect for /sitemap.xml' do
+    before { Redirect.create!(short_path: '/sitemap.xml', target_path: '/pages/map') }
+
+    it 'wins when the site URL is set' do
+      Setting.instance.update!(site_url: 'https://example.com')
+
+      get '/sitemap.xml'
+
+      expect(last_response.status).to eq(301)
+      expect(last_response.headers['Location']).to end_with('/pages/map')
+    end
+
+    it 'wins when the site URL is blank' do
+      get '/sitemap.xml'
+
+      expect(last_response.status).to eq(301)
+      expect(last_response.headers['Location']).to end_with('/pages/map')
+    end
+  end
+
   describe 'with a trailing slash' do
     it 'does not serve the feeds at /feed/rss/ or /feed/atom/' do
       %w[/feed/rss/ /feed/atom/].each do |path|
