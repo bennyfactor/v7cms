@@ -117,6 +117,16 @@ RSpec.describe 'Static page parity', type: :request do
       expect(page.at('link[type="application/atom+xml"]')['href']).to eq('/feed/atom')
     end
 
+    it 'builds the share tags from the site URL, not the mock request host' do
+      V7CMS::Setting.instance.update!(site_url: 'https://example.com')
+      publish_post
+      publish_page
+
+      expect(doc('posts/hello/index.html').at('link[rel=canonical]')['href']).to eq('https://example.com/posts/hello')
+      expect(doc('pages/about/index.html').at('meta[property="og:url"]')['content'])
+        .to eq('https://example.com/pages/about')
+    end
+
     it 'leaks neither the mock request host nor localhost into a built post or page' do
       publish_post
       publish_page

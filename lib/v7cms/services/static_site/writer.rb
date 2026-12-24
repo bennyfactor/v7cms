@@ -48,10 +48,7 @@ module V7CMS
         root = File.expand_path(StaticSite.root)
         target = File.expand_path(relative_path, root)
         raise UnsafePath, "#{relative_path} is outside #{root}" unless target.start_with?(root + File::SEPARATOR)
-
-        owned = (relative_path.to_s == Manifest::ROOT_FILE && target == File.join(root, Manifest::ROOT_FILE)) ||
-                Manifest::OWNED_DIRS.any? { |dir| target.start_with?(File.join(root, dir) + File::SEPARATOR) }
-        raise UnsafePath, "#{relative_path} is not #{Manifest::ROOT_FILE} or under #{Manifest::OWNED_DIRS.join(' or ')}" unless owned
+        raise UnsafePath, "#{relative_path} is not a file or directory the builder owns" unless owned?(relative_path.to_s, target, root)
 
         check = target
         while check != root
@@ -62,9 +59,23 @@ module V7CMS
         target
       end
 
+      # A root file or feed file is accepted only when the path is literally
+      # its name and resolves to exactly that file, so ./sitemap or
+      # posts/../sitemap are refused. Anything else must be under posts/ or
+      # pages/ (feed/ is owned only through its two literal file names).
+      def owned?(named, target, root)
+        single_file = (Manifest::ROOT_FILES + Manifest::FEED_FILES).any? do |file|
+          named == file && target == File.join(root, file)
+        end
+        single_file || Manifest::OWNED_DIRS.any? { |dir| target.start_with?(File.join(root, dir) + File::SEPARATOR) }
+      end
+
+      # Removes directories left empty, up to but not including root and the
+      # posts/ and pages/ directories themselves (feed/ goes with its last file).
       def prune_empty_directories(dir)
         root = File.expand_path(StaticSite.root)
-        while dir.start_with?(root + File::SEPARATOR) && File.dirname(dir) != root
+        kept = Manifest::OWNED_DIRS.map { |name| File.join(root, name) }
+        while dir.start_with?(root + File::SEPARATOR) && kept.exclude?(dir)
           break unless Dir.exist?(dir) && Dir.empty?(dir)
 
           Dir.rmdir(dir)

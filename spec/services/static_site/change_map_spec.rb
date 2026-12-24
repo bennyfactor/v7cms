@@ -23,14 +23,14 @@ RSpec.describe V7CMS::StaticSite::ChangeMap do
       V7CMS::Page.create!(title: 'Draft list', slug: 'draft-list', content: 'x', page_type: 'blog_grid')
       V7CMS::Page.create!(title: 'About', slug: 'about', content: 'x').publish!
 
-      expect(described_class.paths_for(post_record)).to contain_exactly('/posts/hello', '/', '/pages/blog')
+      expect(described_class.paths_for(post_record)).to contain_exactly('/posts/hello', '/', '/pages/blog', *%w[/feed/rss /feed/atom /sitemap.xml])
     end
 
     it 'includes the old path when a post slug changes' do
       post_record = V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: 'x')
       post_record.update!(slug: 'hello-again')
 
-      expect(described_class.paths_for(post_record)).to contain_exactly('/posts/hello-again', '/posts/hello', '/')
+      expect(described_class.paths_for(post_record)).to contain_exactly('/posts/hello-again', '/posts/hello', '/', *%w[/feed/rss /feed/atom /sitemap.xml])
     end
 
     it 'rebuilds everything when a menu links to the post' do
@@ -78,6 +78,39 @@ RSpec.describe V7CMS::StaticSite::ChangeMap do
 
     it 'returns nothing for records that appear in no built file' do
       expect(described_class.paths_for(V7CMS::User.new)).to eq([])
+    end
+
+    describe 'feeds and the sitemap' do
+      let(:feed_paths) { %w[/feed/rss /feed/atom /sitemap.xml] }
+
+      it 'adds them to a post change when the site URL is set' do
+        V7CMS::Setting.instance.update!(site_url: 'https://example.com')
+        post_record = V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: 'x')
+
+        expect(described_class.paths_for(post_record)).to contain_exactly('/posts/hello', '/', *feed_paths)
+      end
+
+      it 'adds them while the site URL is blank too, so the builder can remove stale files' do
+        post_record = V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: 'x')
+
+        expect(described_class.paths_for(post_record)).to contain_exactly('/posts/hello', '/', *feed_paths)
+      end
+
+      it 'does not add them for tags, post tags or comments' do
+        V7CMS::Setting.instance.update!(site_url: 'https://example.com')
+        post_record = V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: 'x')
+        tag = V7CMS::Tag.create!(name: 'News')
+        comment = post_record.comments.create!(author_name: 'Ann', author_email: 'ann@example.com', content: 'Hi')
+
+        expect(described_class.paths_for(tag)).to eq(['/'])
+        expect(described_class.paths_for(V7CMS::PostTag.new(post: post_record, tag: tag))).to eq(['/'])
+        expect(described_class.paths_for(comment)).to eq(['/posts/hello'])
+      end
+
+      it 'still rebuilds everything for pages and settings' do
+        expect(described_class.paths_for(V7CMS::Page.create!(title: 'A', slug: 'a', content: 'x'))).to eq(:all)
+        expect(described_class.paths_for(V7CMS::Setting.instance)).to eq(:all)
+      end
     end
   end
 end

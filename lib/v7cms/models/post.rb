@@ -29,6 +29,8 @@ module V7CMS
     before_validation :generate_slug, on: :create
     before_save :flip_to_draft_on_content_change, if: :should_flip_to_draft?
     after_save :remember_previous_slug, if: :saved_change_to_slug?
+    after_save :remember_feed_change, if: :feed_visible_change?
+    after_destroy :remember_feed_change, if: :published?
 
     scope :published, -> { where.not(published_version_id: nil) }
     scope :recent, -> { order(created_at: :desc) }
@@ -71,9 +73,23 @@ module V7CMS
       (@static_stale_slugs || []).uniq
     end
 
+    # Called by StaticSiteTracked on commit, before the change is reported to
+    # the builder, so the rebuilt feeds already carry the new time. The stamp is
+    # written after the commit, never inside the transaction: a rolled-back
+    # change leaves it alone. The flag is kept across a rollback on purpose
+    # (see static_stale_slugs): the worst case is a later, harmless stamp.
+    def before_static_change_report
+      return unless @feed_changed
+
+      V7CMS::Setting.stamp_feeds_changed!
+    rescue ActiveRecord::ActiveRecordError => e
+      V7CMS::StaticSite.logger.warn("Could not record the feed change time: #{e.message}")
+    end
+
     # Called by StaticSiteTracked once the commit has been reported.
     def after_static_change_reported
       forget_previous_slugs
+      @feed_changed = false
     end
 
     # Backward compatibility
@@ -81,11 +97,30 @@ module V7CMS
       published_version_id.present?
     end
 
+    # Whether a public URL can reach this post. `/posts/a/b` does not match the
+    # post route and `/posts/..` is normalized away before routing. Slugs are not
+    # validated, so such slugs can exist; the sitemap leaves them out.
+    def addressable_slug?
+      slug.present? && !slug.include?('/') && !['.', '..'].include?(slug)
+    end
+
     private
 
     def remember_previous_slug
       previous = slug_before_last_save
       (@static_stale_slugs ||= []) << previous if previous
+    end
+
+    # A change the feeds show that no published version records: a post
+    # published, republished or unpublished (published_version_id changes), or
+    # renamed while published. A published version's own time already covers
+    # a publish, but not an unpublish, a delete or a rename.
+    def feed_visible_change?
+      saved_change_to_published_version_id? || (saved_change_to_slug? && published?)
+    end
+
+    def remember_feed_change
+      @feed_changed = true
     end
 
     def forget_previous_slugs

@@ -523,4 +523,14 @@ RSpec.describe Post, type: :model do
       expect(post.status).to eq('draft')
     end
   end
+
+  describe '#addressable_slug?' do
+    it 'is false for a slug with a slash and for . and ..' do
+      %w[a/b . .. /x x/].each { |slug| expect(described_class.new(slug: slug)).not_to be_addressable_slug }
+    end
+
+    it 'is true for ordinary slugs, including spaces, & and non-ASCII characters' do
+      ['ok', 'with space', 'x&y', "caf\u00e9", 'a.b', '...'].each { |slug| expect(described_class.new(slug: slug)).to be_addressable_slug }
+    end
+  end
 end

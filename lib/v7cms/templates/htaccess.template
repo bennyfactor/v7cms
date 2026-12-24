@@ -30,9 +30,9 @@ RedirectMatch 404 /(secret|credential|password|token|key)s?\.(txt|json|yml|yaml|
 RedirectMatch 404 \.(rb|ru|rake)$
 
 # Block configuration files - YAML, JSON, INI, CONF
-# (Feeds are served by the app at /feed/rss and /feed/atom, so no exemption is needed)
+# (The feeds are served by the app, or from pre-built .built files, so no exemption is needed)
 RedirectMatch 404 \.(yml|yaml|json|ini|conf|config)$
-# Block XML files in subdirectories or with specific names (feeds are served by the app at /feed/rss and /feed/atom)
+# Block XML files in subdirectories or with specific names (the feeds and sitemap are built as .built files, so they are not affected)
 RedirectMatch 404 /.+/.+\.xml$
 RedirectMatch 404 ^/(config|database|settings|credentials|secret).*\.xml$
 
@@ -91,7 +91,7 @@ RedirectMatch 404 \.(sublime-project|sublime-workspace|code-workspace|iml|idea)$
 </FilesMatch>
 
 # Protect configuration files (double protection)
-# (Feeds are served by the app at /feed/rss and /feed/atom, so no exemption is needed)
+# (The feeds are served by the app, or from pre-built .built files, so no exemption is needed)
 <FilesMatch "\.(yml|yaml|json|ini|conf|config)$">
     <IfModule mod_authz_core.c>
         Require all denied
@@ -102,9 +102,10 @@ RedirectMatch 404 \.(sublime-project|sublime-workspace|code-workspace|iml|idea)$
     </IfModule>
 </FilesMatch>
 
-# Note: XML file blocking removed because feeds are served dynamically through
-# the application, not as static files. Config XML files in subdirectories
-# are still blocked by RedirectMatch rules above.
+# Note: XML file blocking removed because the feeds and sitemap are answered by
+# the application (or by the .built files built for them), not by .xml
+# files. Config XML files in subdirectories are still blocked by RedirectMatch
+# rules above.
 
 # Protect documentation and source files. FilesMatch only sees the basename,
 # so robots.txt is exempted by name; the path-aware RedirectMatch above still
@@ -160,6 +161,21 @@ RedirectMatch 404 \.(sublime-project|sublime-workspace|code-workspace|iml|idea)$
     Header set Cache-Control "no-cache"
 </FilesMatch>
 
+# Built feeds and sitemap: revalidate each time, like built HTML.
+Header set Cache-Control "no-cache" env=REDIRECT_static_xml
+
+# The built feeds and sitemap end in .built, so their content types are set
+# by file name. These names collide with nothing else.
+<Files "rss.built">
+    ForceType "application/rss+xml; charset=utf-8"
+</Files>
+<Files "atom.built">
+    ForceType "application/atom+xml; charset=utf-8"
+</Files>
+<Files "sitemap.built">
+    ForceType "application/xml; charset=utf-8"
+</Files>
+
 # No-cache headers for dynamic content served through FastCGI.
 # RewriteRule [E=VAR] creates REDIRECT_VAR after internal redirect,
 # so we match the redirected variable name.
@@ -202,6 +218,7 @@ RequestHeader unset X-Forwarded-Host
     AddOutputFilterByType DEFLATE application/javascript application/json
     AddOutputFilterByType DEFLATE application/wasm
     AddOutputFilterByType DEFLATE application/xml text/xml
+    AddOutputFilterByType DEFLATE application/rss+xml application/atom+xml
     AddOutputFilterByType DEFLATE image/svg+xml
 </IfModule>
 
@@ -236,6 +253,24 @@ RewriteCond %{QUERY_STRING} ^$
 RewriteCond %{DOCUMENT_ROOT}/public/index.html -f
 RewriteRule ^$ /public/index.html [L]
 
+# Serve the pre-built feeds and sitemap. The files end in .built so that none
+# has the path of a URL the app routes (the app would serve a file at that path
+# before running the route); their content types are set by <Files> blocks
+# above. They are revalidated like built HTML.
+RewriteCond %{QUERY_STRING} ^$
+RewriteCond %{DOCUMENT_ROOT}/public/feed/rss.built -f
+RewriteRule ^feed/rss$ /public/feed/rss.built [L,E=static_xml:1]
+
+RewriteCond %{QUERY_STRING} ^$
+RewriteCond %{DOCUMENT_ROOT}/public/feed/atom.built -f
+RewriteRule ^feed/atom$ /public/feed/atom.built [L,E=static_xml:1]
+
+# Under Apache /sitemap.xml is only ever served from the built file. With no
+# file the request ends in 404: the rule that blocks .xml files in
+# subdirectories also matches the rewritten app path.
+RewriteCond %{DOCUMENT_ROOT}/public/sitemap.built -f
+RewriteRule ^sitemap\.xml$ /public/sitemap.built [L,E=static_xml:1]
+
 # Serve a pre-built page at its vanity URL (/about for /pages/about). The app's
 # own prefixes are skipped so a page can never shadow one of its routes, and a
 # real file or directory in the site root is left alone.
@@ -253,5 +288,6 @@ RewriteRule ^$ /index.fcgi/ [QSA,E=is_fcgi_request:1,L]
 RewriteCond %{REQUEST_FILENAME} !-f
 # Don't rewrite requests for existing directories
 RewriteCond %{REQUEST_FILENAME} !-d
-# Route everything else through index.fcgi (including /feed/rss and /feed/atom)
+# Route everything else through index.fcgi (including /feed/rss, /feed/atom and /sitemap.xml
+# when no pre-built file exists)
 RewriteRule ^(.*)$ /index.fcgi/$1 [QSA,E=is_fcgi_request:1,L]

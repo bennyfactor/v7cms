@@ -67,7 +67,7 @@
 
     <% if @settings.site_author.present? %>
     <meta name="author" content="<%= h(@settings.site_author) %>">
-    <% end %>
+    <% end %><%= share_tags %>
 
     <!-- RSS/Atom Feed Links -->
     <link rel="alternate" type="application/rss+xml" title="<%= h(@settings.site_title) %> RSS Feed" href="/feed/rss">

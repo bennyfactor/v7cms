@@ -117,6 +117,8 @@ namespace :v7cms do
         public/index.html
         public/posts/
         public/pages/
+        public/feed/
+        public/sitemap.built
         .htaccess
 
         # Ruby/Bundler

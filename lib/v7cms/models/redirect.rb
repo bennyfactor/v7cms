@@ -1,5 +1,7 @@
 module V7CMS
   class Redirect < ActiveRecord::Base
+    include V7CMS::StaticSiteTracked
+
     validates :short_path, presence: true
     validates :target_path, presence: true
     validate :short_path_unique_across_trailing_slash_forms

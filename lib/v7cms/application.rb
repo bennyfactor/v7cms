@@ -287,6 +287,7 @@ module V7CMS
     get '/' do
       @posts = published_list_items(V7CMS::Post.published.recent)
       @title = 'v7cms'
+      @canonical_path = '/'
       erb :index
     end
 
@@ -318,6 +319,7 @@ module V7CMS
       else
         # Serve published version content
         prepare_post_view(published_version)
+        @canonical_path = "/posts/#{@post.slug}"
       end
 
       @settings = V7CMS::Setting.instance
@@ -350,6 +352,7 @@ module V7CMS
       end
 
       prepare_page_view(@page)
+      @canonical_path = page_canonical_path(@page)
 
       # Check if page uses a layout template (blog_grid, blog_list, etc.)
       if @page.uses_layout_template?
@@ -364,16 +367,33 @@ module V7CMS
 
     # RSS Feed - generate dynamically at /feed/rss
     get '/feed/rss' do
+      halt 404 if static_build_without_site_url?
       content_type 'application/rss+xml', charset: 'utf-8'
-      base_url = "#{request.scheme}://#{request.host_with_port}"
+      base_url = feed_base_url
       V7CMS::FeedGenerator.new(base_url: base_url).generate_rss
     end
 
     # Atom Feed - generate dynamically at /feed/atom
     get '/feed/atom' do
+      halt 404 if static_build_without_site_url?
       content_type 'application/atom+xml', charset: 'utf-8'
-      base_url = "#{request.scheme}://#{request.host_with_port}"
+      base_url = feed_base_url
       V7CMS::FeedGenerator.new(base_url: base_url).generate_atom
+    end
+
+    # Sitemap - generated dynamically at /sitemap.xml once the site URL is set
+    # (it needs absolute URLs, and a build has no request to take them from).
+    get '/sitemap.xml' do
+      # The before filter skips paths with a dot, so a stored redirect for this
+      # path is applied here (Apache applies redirects before anything else).
+      redirect_record = find_redirect(request.path_info)
+      redirect redirect_record.target_path, 301 if redirect_record
+
+      site_url = configured_site_url
+      halt 404 if site_url.blank?
+
+      content_type 'application/xml', charset: 'utf-8'
+      V7CMS::SitemapGenerator.new(base_url: site_url).generate
     end
 
     # =========================================================================
@@ -2349,6 +2369,7 @@ module V7CMS
       pass unless @page
 
       prepare_page_view(@page)
+      @canonical_path = page_canonical_path(@page)
 
       if @page.uses_layout_template?
         @items = published_list_items(@page.items_for_display)
@@ -2455,12 +2476,33 @@ module V7CMS
       }
     end
 
+    # The stored site URL when there is one (a build has no request, so the
+    # built feeds and the dynamic ones must agree), else the request's host.
+    def feed_base_url
+      site_url = configured_site_url
+      site_url.presence || "#{request.scheme}://#{request.host_with_port}"
+    end
+
+    # The Site URL, read fresh from the database (not the per-process cached
+    # Setting) once per request, so every worker agrees after a change.
+    def configured_site_url
+      @configured_site_url ||= V7CMS::Setting.configured_site_url
+    end
+
+    # A static build has no request host of its own (the builder's is a mock),
+    # so with a blank Site URL the feeds have no address to use and nothing
+    # may be written. A real request keeps the request-host fallback.
+    def static_build_without_site_url?
+      env['v7cms.static_build'] && configured_site_url.blank?
+    end
+
     # Settings serialization helper
     def settings_json(setting)
       {
         site_title: setting.site_title,
         site_tagline: setting.site_tagline,
         site_author: setting.site_author,
+        site_url: setting.site_url,
         welcome_title: setting.welcome_title,
         welcome_subtitle: setting.welcome_subtitle,
         footer_text: setting.footer_text,
@@ -2847,6 +2889,56 @@ module V7CMS
       else
         "/pages/#{h(item.full_slug_path.presence || item.slug)}"
       end
+    end
+
+    # Path a page is canonically served at, whichever URL was requested.
+    def page_canonical_path(page)
+      "/pages/#{page.full_slug_path.presence || page.slug}"
+    end
+
+    # Absolute URL for the canonical and Open Graph tags, built only from the
+    # stored site URL so a built file equals the dynamic response. Each path
+    # segment is percent-encoded the way the static builder encodes it. A theme
+    # preview is not a public page, so it gets none.
+    def canonical_url
+      site_url = configured_site_url
+      return nil if site_url.blank? || @canonical_path.blank? || params[:theme_preview]
+
+      "#{site_url}#{V7CMS::StaticSite::Renderer.encode_path(@canonical_path)}"
+    end
+
+    # The og:image address: an absolute http(s) URL as stored, a site-relative
+    # path joined to the site URL, and nothing for anything else (including a
+    # protocol-relative //host/path value).
+    def share_image_url(value, site_url)
+      image = value.to_s.strip
+      return image if image.match?(%r{\Ahttps?://}i)
+      return "#{site_url}#{image}" if image.match?(%r{\A/(?!/)})
+
+      ''
+    end
+
+    # Canonical, Open Graph and Twitter tags for the page head, or an empty
+    # string when there is no site URL or the route set no canonical path. It
+    # starts with a newline so the head is unchanged when it is empty.
+    def share_tags
+      url = canonical_url
+      return '' unless url
+
+      description = @description.to_s.strip.empty? ? @settings.meta_description : @description
+      image = share_image_url(@page_hero_image_url, configured_site_url)
+      title = @title.to_s.strip.empty? || @canonical_path == '/' ? @settings.site_title : @title
+      tags = [
+        %(<link rel="canonical" href="#{h(url)}">),
+        %(<meta property="og:url" content="#{h(url)}">),
+        %(<meta property="og:type" content="#{@post ? 'article' : 'website'}">),
+        %(<meta property="og:site_name" content="#{h(@settings.site_title)}">),
+        %(<meta property="og:title" content="#{h(title)}">),
+      ]
+      tags << %(<meta property="og:description" content="#{h(description)}">) unless description.to_s.strip.empty?
+      tags << %(<meta property="og:image" content="#{h(image)}">) unless image.empty?
+      tags << %(<meta name="twitter:card" content="#{image.empty? ? 'summary' : 'summary_large_image'}">)
+      "\n#{tags.map { |t| "    #{t}" }.join("\n")}"
     end
 
     # Sets the view variables for a public page from its published version:

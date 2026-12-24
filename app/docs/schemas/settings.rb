@@ -16,6 +16,9 @@ class SettingsSchemas
     property :site_author do
       key :type, :string
     end
+    property :site_url do
+      key :type, :string
+    end
     property :welcome_title do
       key :type, :string
     end
@@ -72,6 +75,11 @@ class SettingsSchemas
     property :site_author do
       key :type, :string
       key :maxLength, 200
+    end
+    property :site_url do
+      key :type, :string
+      key :maxLength, 200
+      key :description, 'Public address of the site with no path, for example https://example.com. Blank turns off pre-built feeds and sitemap.'
     end
     property :welcome_title do
       key :type, :string

@@ -199,6 +199,8 @@ module V7CMS
         relative = Manifest.file_for(path)
         return unless relative
 
+        return remove_unbuildable(path, relative, result) unless Manifest.buildable?(path)
+
         response = Renderer.render(path)
         if response.ok?
           Writer.write(relative, response.body)
@@ -212,6 +214,13 @@ module V7CMS
       rescue StandardError => e
         logger.error("Static build failed for #{path}: #{e.class}: #{e.message}")
         result[:failed] << path
+      end
+
+      # The feeds and the sitemap need the Site URL. Without it nothing is
+      # written and any earlier file is removed, whatever the app would answer.
+      def remove_unbuildable(path, relative, result)
+        Writer.delete(relative)
+        result[:removed] << path
       end
 
       def prune(relative, result)
@@ -231,7 +240,7 @@ module V7CMS
       end
 
       def owned_files
-        Manifest::OWNED_GLOBS.flat_map { |glob| Dir.glob(glob, base: root) }
+        Manifest::OWNED_GLOBS.flat_map { |glob| Dir.glob(glob, base: root) }.select { |relative| File.file?(File.join(root, relative)) }
       end
     end
   end

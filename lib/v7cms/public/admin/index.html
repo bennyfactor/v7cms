@@ -1701,6 +1701,22 @@
                                 </div>
 
                                 <div>
+                                    <label for="settings-site-url" class="block text-sm font-medium mb-2">Site URL</label>
+                                    <input type="text" id="settings-site-url" x-model="settings.site_url"
+                                           @blur="markTouched('settings', 'site_url'); validateSettings()"
+                                           @input="touchedFields.settings.has('site_url') && validateSettings()"
+                                           :class="{
+                                               'border-red-500': validationErrors.settings.site_url,
+                                               'border-green-500': touchedFields.settings.has('site_url') && !validationErrors.settings.site_url && settings.site_url
+                                           }"
+                                           class="w-full border rounded px-3 py-2" maxlength="200" placeholder="https://example.com">
+                                    <p class="text-xs text-gray-600 mt-1">The public address of this site, for example https://example.com. Needed for the feeds, the sitemap and share tags to be pre-built.</p>
+                                    <p x-show="validationErrors.settings.site_url"
+                                       x-text="validationErrors.settings.site_url"
+                                       class="mt-1 text-sm text-red-600"></p>
+                                </div>
+
+                                <div>
                                     <label class="block text-sm font-medium mb-2">Site Tagline</label>
                                     <input type="text" x-model="settings.site_tagline"
                                            @blur="markTouched('settings', 'site_tagline'); validateSettings()"

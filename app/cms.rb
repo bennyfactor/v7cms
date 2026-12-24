@@ -32,6 +32,7 @@ FormSubmission = V7CMS::FormSubmission
 
 # Expose services for backward compatibility
 FeedGenerator = V7CMS::FeedGenerator
+SitemapGenerator = V7CMS::SitemapGenerator
 GravatarService = V7CMS::GravatarService
 HtaccessGenerator = V7CMS::HtaccessGenerator
 ThemeGenerator = V7CMS::ThemeGenerator

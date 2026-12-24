@@ -121,6 +121,82 @@ RSpec.describe Setting do
       end
     end
 
+    describe 'site_url' do
+      it 'defaults to blank' do
+        expect(setting.site_url).to eq('')
+      end
+
+      it 'accepts blank' do
+        setting.site_url = ''
+        expect(setting).to be_valid
+      end
+
+      it 'accepts http and https addresses with an optional port' do
+        ['https://example.com', 'http://example.com', 'https://blog.example.com:8443', 'http://localhost:9292'].each do |url|
+          setting.site_url = url
+          expect(setting).to be_valid, "expected #{url} to be valid"
+        end
+      end
+
+      it 'strips surrounding whitespace and trailing slashes' do
+        setting.site_url = "  https://example.com//  \n"
+        expect(setting).to be_valid
+        expect(setting.site_url).to eq('https://example.com')
+      end
+
+      it 'rejects a path, query or fragment' do
+        ['https://example.com/blog', 'https://example.com/?a=1', 'https://example.com?a=1', 'https://example.com#top'].each do |url|
+          setting.site_url = url
+          expect(setting).not_to be_valid, "expected #{url} to be invalid"
+          expect(setting.errors[:site_url]).to be_present
+        end
+      end
+
+      it 'rejects other schemes, missing hosts and junk' do
+        ['ftp://example.com', 'javascript:alert(1)', 'example.com', 'https://', 'https://exa mple.com', 'https://user@example.com'].each do |url|
+          setting.site_url = url
+          expect(setting).not_to be_valid, "expected #{url} to be invalid"
+        end
+      end
+
+      it 'accepts a subdomain with a country suffix and port, and an IPv4 host' do
+        ['https://sub.example.co.uk:8443', 'http://192.168.1.10', 'http://127.0.0.1:3000', 'https://a-b.example.com'].each do |url|
+          setting.site_url = url
+          expect(setting).to be_valid, "expected #{url} to be valid"
+        end
+      end
+
+      it 'rejects malformed hosts, bad ports and userinfo' do
+        [
+          'https://exa..mple.com', 'https://-a.com', 'https://a-.com', 'https://a.com.', 'https://.a.com',
+          'https://a.com:0', 'https://a.com:65536', 'https://a.com:99999', 'https://a.com:',
+          'https://u:p@a.com', 'https://u@a.com',
+        ].each do |url|
+          setting.site_url = url
+          expect(setting).not_to be_valid, "expected #{url} to be invalid"
+          expect(setting.errors[:site_url]).to be_present
+        end
+      end
+
+      it 'accepts the highest and lowest ports' do
+        ['https://a.com:1', 'https://a.com:65535'].each do |url|
+          setting.site_url = url
+          expect(setting).to be_valid, "expected #{url} to be valid"
+        end
+      end
+
+      it 'lowercases the address' do
+        setting.site_url = 'HTTPS://Example.COM:8443/'
+        expect(setting).to be_valid
+        expect(setting.site_url).to eq('https://example.com:8443')
+      end
+
+      it 'rejects an address over 200 characters' do
+        setting.site_url = "https://#{'a' * 200}.com"
+        expect(setting).not_to be_valid
+      end
+    end
+
     describe 'site_tagline' do
       it 'validates maximum length of 200 characters' do
         setting.site_tagline = 'a' * 201
@@ -461,6 +537,65 @@ RSpec.describe Setting do
       setting.update!(layout_post: 'minimal')
       setting.reset_to_defaults!
       expect(setting.layout_post).to eq('standard')
+    end
+
+    it 'clears the site URL' do
+      setting = Setting.instance
+      setting.update!(site_url: 'https://example.com')
+      setting.reset_to_defaults!
+      expect(setting.site_url).to eq('')
+      expect(setting.reload.site_url).to eq('')
+    end
+  end
+
+  describe '.configured_site_url' do
+    it 'is blank on an empty table and does not create the row' do
+      Setting.delete_all
+      Setting.clear_cache!
+
+      expect(Setting.configured_site_url).to eq('')
+      expect(Setting.count).to eq(0)
+    end
+
+    it 'reads the database, not the cached instance' do
+      Setting.instance.update!(site_url: 'https://old.example.com')
+      Setting.instance
+      Setting.update_all(site_url: 'https://new.example.com')
+
+      expect(Setting.configured_site_url).to eq('https://new.example.com')
+    end
+
+    it 'is blank when the column is missing' do
+      allow(Setting).to receive(:site_url_column?).and_return(false)
+
+      expect(Setting.configured_site_url).to eq('')
+    end
+  end
+
+  describe 'before the site_url migration has run' do
+    before do
+      Setting.define_attribute_methods
+      allow(Setting).to receive_messages(site_url_column?: false, feeds_changed_at_column?: false)
+      # What the model would do with the column missing: the accessors do not exist.
+      # rubocop:disable RSpec/AnyInstance
+      allow_any_instance_of(Setting).to receive(:site_url).and_raise(NoMethodError, 'site_url')
+      allow_any_instance_of(Setting).to receive(:site_url=).and_raise(NoMethodError, 'site_url=')
+      # rubocop:enable RSpec/AnyInstance
+      Setting.clear_cache!
+    end
+
+    it 'creates, saves and resets the settings without touching site_url' do
+      expect { Setting.first_or_create! }.not_to raise_error
+      setting = Setting.first
+      expect { setting.update!(site_title: 'Renamed') }.not_to raise_error
+      expect { setting.reset_to_defaults! }.not_to raise_error
+      expect(setting.site_title).to eq('v7cms')
+    end
+
+    it 'reads the Site URL as blank and does not stamp feeds_changed_at' do
+      Setting.first_or_create!
+      expect(Setting.configured_site_url).to eq('')
+      expect { Setting.stamp_feeds_changed! }.not_to raise_error
     end
   end
 
