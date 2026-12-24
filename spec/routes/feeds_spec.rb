@@ -79,6 +79,23 @@ RSpec.describe 'Feed Routes', type: :request do
     end
   end
 
+  describe 'static build requests with a blank Site URL' do
+    %w[/feed/rss /feed/atom].each do |path|
+      it "answers 404 for #{path}, so no file is written" do
+        get path, {}, { 'v7cms.static_build' => true }
+
+        expect(last_response.status).to eq(404)
+      end
+
+      it "still falls back to the request host for a real request to #{path}" do
+        get path, {}, { 'HTTP_HOST' => 'other.test' }
+
+        expect(last_response).to be_ok
+        expect(last_response.body).to include('http://other.test')
+      end
+    end
+  end
+
   describe 'a custom redirect for /sitemap.xml' do
     before { Redirect.create!(short_path: '/sitemap.xml', target_path: '/pages/map') }
 

@@ -23,14 +23,14 @@ RSpec.describe V7CMS::StaticSite::ChangeMap do
       V7CMS::Page.create!(title: 'Draft list', slug: 'draft-list', content: 'x', page_type: 'blog_grid')
       V7CMS::Page.create!(title: 'About', slug: 'about', content: 'x').publish!
 
-      expect(described_class.paths_for(post_record)).to contain_exactly('/posts/hello', '/', '/pages/blog')
+      expect(described_class.paths_for(post_record)).to contain_exactly('/posts/hello', '/', '/pages/blog', *%w[/feed/rss /feed/atom /sitemap.xml])
     end
 
     it 'includes the old path when a post slug changes' do
       post_record = V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: 'x')
       post_record.update!(slug: 'hello-again')
 
-      expect(described_class.paths_for(post_record)).to contain_exactly('/posts/hello-again', '/posts/hello', '/')
+      expect(described_class.paths_for(post_record)).to contain_exactly('/posts/hello-again', '/posts/hello', '/', *%w[/feed/rss /feed/atom /sitemap.xml])
     end
 
     it 'rebuilds everything when a menu links to the post' do
@@ -90,10 +90,10 @@ RSpec.describe V7CMS::StaticSite::ChangeMap do
         expect(described_class.paths_for(post_record)).to contain_exactly('/posts/hello', '/', *feed_paths)
       end
 
-      it 'leaves them out of a post change while the site URL is blank' do
+      it 'adds them while the site URL is blank too, so the builder can remove stale files' do
         post_record = V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: 'x')
 
-        expect(described_class.paths_for(post_record)).to contain_exactly('/posts/hello', '/')
+        expect(described_class.paths_for(post_record)).to contain_exactly('/posts/hello', '/', *feed_paths)
       end
 
       it 'does not add them for tags, post tags or comments' do

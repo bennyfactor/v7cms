@@ -59,6 +59,11 @@ module V7CMS
         (['/'] + post_paths + page_paths + feed_paths).select { |path| file_for(path) }
       end
 
+      # False for the feeds and the sitemap while the Site URL is blank.
+      def buildable?(path)
+        !FEED_AND_SITEMAP_PATHS.include?(path) || site_url_set?
+      end
+
       def feed_paths
         site_url_set? ? FEED_AND_SITEMAP_PATHS : []
       end

@@ -141,6 +141,46 @@ RSpec.describe V7CMS::StaticSite do
       expect(result[:failed]).to eq(['/posts/hello'])
       expect(built?('posts/hello/index.html')).to be(false)
     end
+
+    describe 'with a blank Site URL' do
+      let(:generated) { %w[feed/rss.built feed/atom.built sitemap.built] }
+      let(:generated_paths) { %w[/feed/rss /feed/atom /sitemap.xml] }
+
+      before do
+        V7CMS::Setting.instance.update!(site_url: 'https://example.org')
+        V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: 'x').publish!
+        described_class.build(generated_paths)
+        V7CMS::Setting.first.update_column(:site_url, '')
+        V7CMS::Setting.clear_cache!
+      end
+
+      it 'removes the feed and sitemap files and writes none, without rendering them' do
+        expect(generated.all? { |relative| built?(relative) }).to be(true)
+        expect(V7CMS::StaticSite::Renderer).not_to receive(:render)
+
+        result = described_class.build(generated_paths)
+
+        expect(result[:built]).to eq([])
+        expect(result[:removed]).to match_array(generated_paths)
+        expect(generated.none? { |relative| built?(relative) }).to be(true)
+      end
+
+      it 'leaves no feed or sitemap after a queued post change is flushed' do
+        post = V7CMS::Post.find_by!(slug: 'hello')
+        described_class.changed(post)
+        described_class.flush
+
+        expect(generated.none? { |relative| built?(relative) }).to be(true)
+        expect(Dir.glob('**/*', base: root).select { |f| File.file?(File.join(root, f)) }
+          .map { |f| File.read(File.join(root, f)) }.grep(/example\.org/)).to eq([])
+      end
+
+      it 'does not write them in a full build either' do
+        described_class.build_all
+
+        expect(generated.none? { |relative| built?(relative) }).to be(true)
+      end
+    end
   end
 
   describe '.build_all' do

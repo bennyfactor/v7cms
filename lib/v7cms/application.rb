@@ -367,6 +367,7 @@ module V7CMS
 
     # RSS Feed - generate dynamically at /feed/rss
     get '/feed/rss' do
+      halt 404 if static_build_without_site_url?
       content_type 'application/rss+xml', charset: 'utf-8'
       base_url = feed_base_url
       V7CMS::FeedGenerator.new(base_url: base_url).generate_rss
@@ -374,6 +375,7 @@ module V7CMS
 
     # Atom Feed - generate dynamically at /feed/atom
     get '/feed/atom' do
+      halt 404 if static_build_without_site_url?
       content_type 'application/atom+xml', charset: 'utf-8'
       base_url = feed_base_url
       V7CMS::FeedGenerator.new(base_url: base_url).generate_atom
@@ -2479,6 +2481,13 @@ module V7CMS
     def feed_base_url
       site_url = V7CMS::Setting.instance.configured_site_url
       site_url.presence || "#{request.scheme}://#{request.host_with_port}"
+    end
+
+    # A static build has no request host of its own (the builder's is a mock),
+    # so with a blank Site URL the feeds have no address to use and nothing
+    # may be written. A real request keeps the request-host fallback.
+    def static_build_without_site_url?
+      env['v7cms.static_build'] && V7CMS::Setting.instance.configured_site_url.blank?
     end
 
     # Settings serialization helper

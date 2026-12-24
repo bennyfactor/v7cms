@@ -11,8 +11,9 @@ module V7CMS
     # published layout page), because lists show posts. A tag or post tag
     # changes only the list paths. A comment changes only its post's page.
     #
-    # A post also changes the feeds and the sitemap, when the site URL is set
-    # (the Manifest builds them only then). Tags, post tags and comments do not
+    # A post also changes the feeds and the sitemap. They are always queued: the
+    # builder writes them only when the site URL is set and removes any file left
+    # from before it was cleared. Tags, post tags and comments do not
     # appear in them. A page change or a setting change is site-wide, so it
     # rebuilds them with everything else.
     module ChangeMap
@@ -50,10 +51,10 @@ module V7CMS
         ['/', *pages].select { |path| Manifest.file_for(path) }
       end
 
-      # The feeds and the sitemap list posts. The Manifest can build them only
-      # once the site URL is set; until then the dynamic routes answer.
+      # The feeds and the sitemap list posts. The builder skips them (and removes
+      # their files) while the site URL is blank; the dynamic routes answer then.
       def feed_paths
-        Manifest.feed_paths
+        Manifest::FEED_AND_SITEMAP_PATHS
       end
 
       def post_paths(post)
