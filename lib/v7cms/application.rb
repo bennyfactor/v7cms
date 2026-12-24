@@ -389,7 +389,7 @@ module V7CMS
       redirect_record = find_redirect(request.path_info)
       redirect redirect_record.target_path, 301 if redirect_record
 
-      site_url = V7CMS::Setting.instance.configured_site_url
+      site_url = configured_site_url
       halt 404 if site_url.blank?
 
       content_type 'application/xml', charset: 'utf-8'
@@ -2479,15 +2479,21 @@ module V7CMS
     # The stored site URL when there is one (a build has no request, so the
     # built feeds and the dynamic ones must agree), else the request's host.
     def feed_base_url
-      site_url = V7CMS::Setting.instance.configured_site_url
+      site_url = configured_site_url
       site_url.presence || "#{request.scheme}://#{request.host_with_port}"
+    end
+
+    # The Site URL, read fresh from the database (not the per-process cached
+    # Setting) once per request, so every worker agrees after a change.
+    def configured_site_url
+      @configured_site_url ||= V7CMS::Setting.configured_site_url
     end
 
     # A static build has no request host of its own (the builder's is a mock),
     # so with a blank Site URL the feeds have no address to use and nothing
     # may be written. A real request keeps the request-host fallback.
     def static_build_without_site_url?
-      env['v7cms.static_build'] && V7CMS::Setting.instance.configured_site_url.blank?
+      env['v7cms.static_build'] && configured_site_url.blank?
     end
 
     # Settings serialization helper
@@ -2895,7 +2901,7 @@ module V7CMS
     # segment is percent-encoded the way the static builder encodes it. A theme
     # preview is not a public page, so it gets none.
     def canonical_url
-      site_url = @settings.configured_site_url
+      site_url = configured_site_url
       return nil if site_url.blank? || @canonical_path.blank? || params[:theme_preview]
 
       "#{site_url}#{V7CMS::StaticSite::Renderer.encode_path(@canonical_path)}"
@@ -2920,7 +2926,7 @@ module V7CMS
       return '' unless url
 
       description = @description.to_s.strip.empty? ? @settings.meta_description : @description
-      image = share_image_url(@page_hero_image_url, @settings.configured_site_url)
+      image = share_image_url(@page_hero_image_url, configured_site_url)
       title = @title.to_s.strip.empty? || @canonical_path == '/' ? @settings.site_title : @title
       tags = [
         %(<link rel="canonical" href="#{h(url)}">),

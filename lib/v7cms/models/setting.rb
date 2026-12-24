@@ -146,7 +146,8 @@ module V7CMS
 
     # Between new code going live and db:migrate the site_url column does not
     # exist. Everything outside this model and the admin settings API reads the
-    # address through these two, which treat a missing column as blank.
+    # address through site_url_column? and configured_site_url, which treat a
+    # missing column as blank.
     def self.site_url_column?
       column_names.include?('site_url')
     end
@@ -177,8 +178,14 @@ module V7CMS
       where('feeds_changed_at IS NULL OR feeds_changed_at < ?', time).update_all(feeds_changed_at: time)
     end
 
-    def configured_site_url
-      self.class.site_url_column? ? site_url.to_s : ''
+    # The Site URL, read from the database on every call and not from the cached
+    # instance, so a change made by another worker shows at once. One
+    # single-column query; does not create the row. Blank when the column or the
+    # row is missing. Everything outside the admin settings API reads it here.
+    def self.configured_site_url
+      return '' unless site_url_column?
+
+      limit(1).pick(:site_url).to_s
     end
 
     # Convenience method to get a setting value

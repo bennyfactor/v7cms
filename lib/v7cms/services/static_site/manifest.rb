@@ -71,7 +71,7 @@ module V7CMS
       # Reads the row without creating it: this runs inside model commit hooks,
       # and creating the Setting row there would queue a full rebuild.
       def site_url_set?
-        V7CMS::Setting.site_url_column? && V7CMS::Setting.where.not(site_url: [nil, '']).exists?
+        V7CMS::Setting.configured_site_url.present?
       end
 
       def post_paths

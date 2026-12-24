@@ -548,6 +548,30 @@ RSpec.describe Setting do
     end
   end
 
+  describe '.configured_site_url' do
+    it 'is blank on an empty table and does not create the row' do
+      Setting.delete_all
+      Setting.clear_cache!
+
+      expect(Setting.configured_site_url).to eq('')
+      expect(Setting.count).to eq(0)
+    end
+
+    it 'reads the database, not the cached instance' do
+      Setting.instance.update!(site_url: 'https://old.example.com')
+      Setting.instance
+      Setting.update_all(site_url: 'https://new.example.com')
+
+      expect(Setting.configured_site_url).to eq('https://new.example.com')
+    end
+
+    it 'is blank when the column is missing' do
+      allow(Setting).to receive(:site_url_column?).and_return(false)
+
+      expect(Setting.configured_site_url).to eq('')
+    end
+  end
+
   describe 'before the site_url migration has run' do
     before do
       Setting.define_attribute_methods
@@ -569,7 +593,8 @@ RSpec.describe Setting do
     end
 
     it 'reads the Site URL as blank and does not stamp feeds_changed_at' do
-      expect(Setting.first_or_create!.configured_site_url).to eq('')
+      Setting.first_or_create!
+      expect(Setting.configured_site_url).to eq('')
       expect { Setting.stamp_feeds_changed! }.not_to raise_error
     end
   end
