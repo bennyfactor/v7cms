@@ -193,6 +193,117 @@ RSpec.describe HtaccessGenerator do
       end
     end
 
+    describe 'routing to the app and the pre-built 404' do
+      let(:generated) do
+        HtaccessGenerator.generate
+        File.read(output_path)
+      end
+
+      def lines = generated.lines.map(&:chomp)
+
+      def app_block
+        ['# Send a request to the app only for paths it serves. Each built file is',
+         '# served by a rule above; a real file or directory is served by Apache.',
+         'RewriteCond %{REQUEST_URI} ^/(api|auth|forms|upload|health|feed|posts|pages)(/|$) [OR]',
+         'RewriteCond %{REQUEST_URI} ^/api-docs\.html$',
+         'RewriteCond %{REQUEST_FILENAME} !-f',
+         'RewriteCond %{REQUEST_FILENAME} !-d',
+         'RewriteRule ^(.*)$ /index.fcgi/$1 [QSA,E=is_fcgi_request:1,L]',]
+      end
+
+      def not_found_block
+        ['# Anything else that is not a real file or directory does not exist. Apache',
+         '# answers 404 with the pre-built page, without starting the app.',
+         'RewriteCond %{REQUEST_FILENAME} !-f',
+         'RewriteCond %{REQUEST_FILENAME} !-d',
+         'RewriteRule ^ - [R=404,L]',]
+      end
+
+      it 'keeps the list of app prefixes in one constant' do
+        expect(HtaccessGenerator::APP_PREFIXES).to eq(%w[api auth forms upload health feed posts pages])
+        expect(HtaccessGenerator::APP_PREFIXES).to be_frozen
+      end
+
+      it 'leaves a placeholder in the template, never a copy of the list' do
+        expect(template).to include('{{APP_PREFIXES}}')
+        expect(template).not_to include('api|auth|forms|upload|health|feed|posts|pages')
+      end
+
+      it 'substitutes the list into the generated file' do
+        expect(generated).not_to include('{{APP_PREFIXES}}')
+        expect(generated).to include("^/(#{HtaccessGenerator::APP_PREFIXES.join('|')})(/|$) [OR]")
+      end
+
+      it 'ends with the app block and then the not-found block, after the vanity rule' do
+        vanity = lines.index('RewriteRule ^([a-z0-9-]+(/[a-z0-9-]+)*)/?$ /public/pages/$1/index.html [L]')
+        app = lines.index(app_block.first)
+
+        expect(app).to be > vanity
+        expect(lines[app, app_block.size]).to eq(app_block)
+        expect(lines[app + app_block.size + 1, not_found_block.size]).to eq(not_found_block)
+        expect(lines.index('RewriteRule ^$ /index.fcgi/ [QSA,E=is_fcgi_request:1,L]')).to be < app
+      end
+
+      it 'no longer sends every other path to the app' do
+        expect(generated.scan('RewriteRule ^(.*)$ /index.fcgi/$1').size).to eq(1)
+        expect(generated).not_to include('Route everything else through index.fcgi')
+        last_rewrite = lines.grep(/\ARewriteRule/).last
+        expect(last_rewrite).to eq('RewriteRule ^ - [R=404,L]')
+      end
+
+      it 'serves the pre-built 404 page as the error document' do
+        expect(lines).to include('ErrorDocument 404 /public/404.html')
+        expect(lines.index('ErrorDocument 404 /public/404.html')).to be > lines.index('RewriteEngine On')
+      end
+
+      it 'leaves the vanity rule exclusions as they were' do
+        expect(generated).to include('RewriteCond %{REQUEST_URI} !^/(api|auth|admin|feed|health|posts|pages|forms|upload|js|css|patterns|public)(/|$)')
+      end
+    end
+
+    describe 'route coverage' do
+      # First path segments the app routes that are not in APP_PREFIXES, with
+      # the reason each is safe. A route outside both lists would be answered
+      # 404 by Apache without ever reaching the app.
+      let(:exempt_first_segments) do
+        {
+          '' => 'the root path: its own rule sends it to the app',
+          'admin' => 'served from public/admin/ by a rewrite rule',
+          'js' => 'served as files from public/js/ by a rewrite rule',
+          'api-docs.html' => 'has its own condition in the app block',
+          'sitemap.xml' => 'served from the built sitemap; the .xml rules block it otherwise (unchanged)',
+          'api-spec.json' => 'blocked by the .json rule (unchanged); /api/spec is the reachable form',
+          '404.html' => 'a built file; its route exists for the builder',
+          '*' => 'the vanity page catch-all: pages are served from built files',
+        }
+      end
+
+      def first_segment(pattern)
+        # Sinatra patterns are Mustermann objects; their string form is the route.
+        path = pattern.to_s
+        path.split('/', 2).last.to_s.split('/').first.to_s
+      end
+
+      it 'sends every route to the app, or lists why it does not' do
+        verbs = V7CMS::Application.routes
+        offenders = verbs.flat_map do |verb, routes|
+          routes.filter_map do |pattern, *|
+            segment = first_segment(pattern)
+            next if HtaccessGenerator::APP_PREFIXES.include?(segment) || exempt_first_segments.key?(segment)
+
+            "#{verb} #{pattern}"
+          end
+        end
+
+        expect(offenders).to be_empty, <<~MESSAGE
+          These routes begin with a path segment that Apache would answer with 404 without starting the app:
+            #{offenders.uniq.join("\n  ")}
+          Add the first segment to HtaccessGenerator::APP_PREFIXES (and so to the app block in htaccess.template),
+          or to exempt_first_segments in this spec with the reason Apache serves it another way.
+        MESSAGE
+      end
+    end
+
     it 'sets long cache for static asset file types' do
       expect(template).to match(/FilesMatch.*js\|css\|wasm/)
       expect(template).to include('max-age=2592000')

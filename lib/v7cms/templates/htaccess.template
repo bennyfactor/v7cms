@@ -4,6 +4,10 @@ Options -Indexes +FollowSymLinks
 # Enable RewriteEngine for FastCGI routing
 RewriteEngine On
 
+# The pre-built not-found page. Until the site has been built Apache falls
+# back to its own plain 404.
+ErrorDocument 404 /public/404.html
+
 # ============================================================================
 # ALLOW OAuth routes before security rules
 # ============================================================================
@@ -233,8 +237,8 @@ RequestHeader unset X-Forwarded-Host
 
 # Serve static assets from public/ subdirectories
 # DocumentRoot is the repo root, not public/, so Apache can't find these
-# without explicit rewrites. Without these rules, requests fall through to
-# FCGI/Rack causing 1s+ TTFB instead of direct Apache serving at <50ms.
+# without explicit rewrites. Without these rules they would end in the 404
+# rule at the bottom of this file.
 RewriteRule ^admin/?$ /public/admin/index.html [L]
 RewriteRule ^admin/(.*)$ /public/admin/$1 [L]
 RewriteRule ^js/(.*)$ /public/js/$1 [L]
@@ -284,10 +288,16 @@ RewriteRule ^([a-z0-9-]+(/[a-z0-9-]+)*)/?$ /public/pages/$1/index.html [L]
 # (DirectoryIndex would serve index.fcgi without setting it)
 RewriteRule ^$ /index.fcgi/ [QSA,E=is_fcgi_request:1,L]
 
-# Don't rewrite requests for existing files (CSS, JS, HTML, images, etc.)
+# Send a request to the app only for paths it serves. Each built file is
+# served by a rule above; a real file or directory is served by Apache.
+RewriteCond %{REQUEST_URI} ^/({{APP_PREFIXES}})(/|$) [OR]
+RewriteCond %{REQUEST_URI} ^/api-docs\.html$
 RewriteCond %{REQUEST_FILENAME} !-f
-# Don't rewrite requests for existing directories
 RewriteCond %{REQUEST_FILENAME} !-d
-# Route everything else through index.fcgi (including /feed/rss, /feed/atom and /sitemap.xml
-# when no pre-built file exists)
 RewriteRule ^(.*)$ /index.fcgi/$1 [QSA,E=is_fcgi_request:1,L]
+
+# Anything else that is not a real file or directory does not exist. Apache
+# answers 404 with the pre-built page, without starting the app.
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ - [R=404,L]
