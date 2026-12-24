@@ -6,10 +6,10 @@ module V7CMS
   # Builds the sitemap: the home page, every published post and every
   # published page as absolute URLs under the site URL. The order is stable
   # (posts by slug, pages by full path) so the same site always produces the
-  # same bytes. lastmod is the time the live version was published, so saving
-  # a draft changes nothing. A layout page (a blog list, say) shows posts, so
-  # it changes with them and not with a new version of its own: it has no
-  # lastmod. All text goes through the XML builder.
+  # same bytes. There is no lastmod: a post or page can change without a new
+  # content version (an embedded form, a subpage list), so any date taken from
+  # the published version could be wrong, and the element is optional. All text
+  # goes through the XML builder.
   class SitemapGenerator
     NAMESPACE = 'http://www.sitemaps.org/schemas/sitemap/0.9'
 
@@ -27,28 +27,23 @@ module V7CMS
 
       xml.urlset xmlns: NAMESPACE do
         xml.url { xml.loc "#{@base_url}/" }
-        posts.each { |post| entry(xml, "/posts/#{post.slug}", post.published_version) }
-        pages.each do |page|
-          entry(xml, "/pages/#{page.full_slug_path}", page.published_version, lastmod: !page.uses_layout_template?)
-        end
+        posts.each { |post| entry(xml, "/posts/#{post.slug}") }
+        pages.each { |page| entry(xml, "/pages/#{page.full_slug_path}") }
       end
     end
 
     private
 
-    def entry(xml, path, version, lastmod: true)
-      xml.url do
-        xml.loc "#{@base_url}#{V7CMS::StaticSite::Renderer.encode_path(path)}"
-        xml.lastmod version.created_at.utc.iso8601 if lastmod
-      end
+    def entry(xml, path)
+      xml.url { xml.loc "#{@base_url}#{V7CMS::StaticSite::Renderer.encode_path(path)}" }
     end
 
     def posts
-      V7CMS::Post.published.includes(:published_version).order(:slug).select(&:addressable_slug?)
+      V7CMS::Post.published.order(:slug).select(&:addressable_slug?)
     end
 
     def pages
-      V7CMS::Page.published.includes(:published_version).order(:full_slug_path)
+      V7CMS::Page.published.order(:full_slug_path)
     end
   end
 end

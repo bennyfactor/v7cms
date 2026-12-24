@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - A Site URL setting (`https://example.com`, no path) in the admin settings. When it is set, the feeds and the sitemap are built ahead of time and the page head gets canonical, Open Graph and Twitter tags. Leave it blank and the feeds stay dynamic (they now show published content), with no sitemap and no canonical or share tags
-- A sitemap at `/sitemap.xml` listing the home page, published posts and published pages (with the `/pages/` URL). It is served only when the Site URL is set
+- A sitemap at `/sitemap.xml` listing the home page, published posts and published pages (with the `/pages/` URL); a post whose slug has a `/` or is `.` or `..` cannot be reached by URL and is left out. It is served only when the Site URL is set
 - Canonical, Open Graph and Twitter tags in the head of the home page, posts and pages, only when the Site URL is set. A page's canonical URL is always its `/pages/...` URL, including when it is visited at its vanity URL. A page's published hero image is the share image. The 404 page, the form page and admin pages have none
 
 ### Changed
@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The feeds use each post's published title and content and its published time, so a saved draft edit does not appear in the feed until it is published. Links in the feeds use the Site URL when it is set, instead of the request's host
 - A post slug with a space, `&` or a non-ASCII letter is percent-encoded the same way in the feeds, the sitemap and the canonical tag
 - The feeds' own timestamp (RSS `lastBuildDate`, Atom `updated`) now also advances when a post is unpublished, deleted or renamed while published, and when the settings change; it never moves backwards. A new `feeds_changed_at` setting column holds the stamp (run `rake db:migrate`)
-- The sitemap leaves `<lastmod>` out for layout pages (blog lists and the like), which change when posts do, not when the page is republished
+- The sitemap has no `<lastmod>`. A post or page can change without a new content version (an embedded form changes, a subpage list changes), so a date taken from the published version could be wrong, and the element is optional
 - A migration records the live hero image on each page version published before the image was recorded, so a draft hero edit no longer shows publicly on those pages
 
 ### Upgrading
