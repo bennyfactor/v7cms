@@ -32,11 +32,8 @@ RSpec.describe 'Admin marker cookie' do
 
       line = marker_lines.first
       expect(line).to start_with('v7cms_admin=1;')
-      expect(line).to match(/path=\//i)
-      expect(line).to match(/samesite=lax/i)
-      expect(line).not_to match(/httponly/i)
-      expect(line).not_to match(/expires|max-age/i)
-      expect(line).not_to match(/;\s*secure/i)
+      expect(line).to match(%r{path=/}i).and match(/samesite=lax/i)
+      expect(line).not_to match(/httponly|expires|max-age|;\s*secure/i)
     end
 
     it 'adds Secure under the same condition the session cookie uses' do

@@ -155,15 +155,11 @@ RSpec.describe 'Static post comments parity', type: :request do
     end
 
     it 'builds the reCAPTCHA URL the page used to carry, in both scripts' do
-      [comments, forms].each do |source|
-        expect(source).to include('https://www.google.com/recaptcha/${enterprise ? \'enterprise\' : \'api\'}.js?render=${encodeURIComponent(key)}')
-      end
+      expect([comments, forms]).to all(include('https://www.google.com/recaptcha/${enterprise ? \'enterprise\' : \'api\'}.js?render=${encodeURIComponent(key)}'))
     end
 
     it 'loads reCAPTCHA on focus, pointer or touch, and submit' do
-      [comments, forms].each do |source|
-        expect(source).to include('focusin', 'pointerdown', 'touchstart')
-      end
+      expect([comments, forms]).to all(include('focusin', 'pointerdown', 'touchstart'))
     end
   end
 end
