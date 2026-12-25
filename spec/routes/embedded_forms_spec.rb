@@ -4,7 +4,6 @@ require_relative '../spec_helper'
 
 RSpec.describe 'Forms embedded in pages and posts', type: :request do
   let(:forms_script) { "<script src=\"/js/forms.js?v=#{V7CMS::VERSION}\"></script>" }
-  let(:recaptcha_api) { 'https://www.google.com/recaptcha/api.js?render=site-key-1' }
 
   def app
     CMS
@@ -38,7 +37,7 @@ RSpec.describe 'Forms embedded in pages and posts', type: :request do
 
       get '/pages/contact-us'
 
-      expect(last_response.body).to include(forms_script, recaptcha_api, 'window.RECAPTCHA_SITE_KEY = "site-key-1"')
+      expect(last_response.body).to include(forms_script, 'window.RECAPTCHA_SITE_KEY = "site-key-1"')
       expect(last_response.body.scan(forms_script).length).to eq(1)
     end
 
@@ -60,7 +59,7 @@ RSpec.describe 'Forms embedded in pages and posts', type: :request do
       get '/contact-us'
 
       expect(last_response.body.scan(forms_script).length).to eq(1)
-      expect(last_response.body.scan('recaptcha/api.js').length).to eq(1)
+      expect(last_response.body.scan('window.RECAPTCHA_SITE_KEY =').length).to eq(1)
     end
 
     it 'loads nothing form related without a form shortcode' do
@@ -85,7 +84,8 @@ RSpec.describe 'Forms embedded in pages and posts', type: :request do
 
       built = File.read(File.join(V7CMS::StaticSite.root, 'pages/contact-us/index.html'))
 
-      expect(built).to include(forms_script, recaptcha_api, 'window.RECAPTCHA_SITE_KEY = "site-key-1"')
+      expect(built).to include(forms_script, 'window.RECAPTCHA_SITE_KEY = "site-key-1"')
+      expect(built).not_to include('google.com/recaptcha')
     end
 
     it 'loads only the forms script in the built file when the site key is blank' do
@@ -99,14 +99,15 @@ RSpec.describe 'Forms embedded in pages and posts', type: :request do
       expect(built).not_to include('google.com/recaptcha', 'RECAPTCHA_SITE_KEY')
     end
 
-    it 'loads the Google script with the key in the built file when the site key is set' do
+    it 'carries the key but no Google script in the built file when the site key is set' do
       ENV['RECAPTCHA_SITE_KEY'] = 'abc'
       create_form('contact', require_recaptcha: true)
       publish_page('[form:contact]')
 
       built = File.read(File.join(V7CMS::StaticSite.root, 'pages/contact-us/index.html'))
 
-      expect(built).to include(forms_script, 'https://www.google.com/recaptcha/api.js?render=abc')
+      expect(built).to include(forms_script, 'window.RECAPTCHA_SITE_KEY = "abc"')
+      expect(built).not_to include('google.com/recaptcha')
     end
 
     it 'escapes the site key in the built file script URL and JavaScript' do
@@ -116,7 +117,6 @@ RSpec.describe 'Forms embedded in pages and posts', type: :request do
 
       built = File.read(File.join(V7CMS::StaticSite.root, 'pages/contact-us/index.html'))
 
-      expect(built).to include('render=a%22b%3C%2Fscript%3E%26c')
       expect(built).to include('window.RECAPTCHA_SITE_KEY = "a\\"b\\u003c/script\\u003e\\u0026c";')
       expect(built).not_to include('</script>&c')
     end
@@ -129,7 +129,7 @@ RSpec.describe 'Forms embedded in pages and posts', type: :request do
 
       get '/posts/hello'
 
-      expect(last_response.body).to include(forms_script, recaptcha_api, 'window.RECAPTCHA_SITE_KEY = "site-key-1"')
+      expect(last_response.body).to include(forms_script, 'window.RECAPTCHA_SITE_KEY = "site-key-1"')
     end
 
     it 'loads only the forms script for a form that does not require reCAPTCHA' do
@@ -150,7 +150,7 @@ RSpec.describe 'Forms embedded in pages and posts', type: :request do
       expect(last_response.body).not_to include('/js/forms.js')
     end
 
-    it 'loads the reCAPTCHA API once and both configurations when comments are on too' do
+    it 'carries both configurations and no Google script when comments are on too' do
       V7CMS::Setting.instance.update!(allow_comments: true)
       create_form('contact', require_recaptcha: true)
       publish_post('[form:contact]', comments: true)
@@ -158,7 +158,7 @@ RSpec.describe 'Forms embedded in pages and posts', type: :request do
       get '/posts/hello'
 
       body = last_response.body
-      expect(body.scan(recaptcha_api).length).to eq(1)
+      expect(body).not_to include('google.com/recaptcha')
       expect(body).to include('const RECAPTCHA_SITE_KEY = "site-key-1"', 'window.RECAPTCHA_SITE_KEY = "site-key-1"')
       expect(body).to include('/js/comments.js', forms_script)
     end
@@ -170,7 +170,8 @@ RSpec.describe 'Forms embedded in pages and posts', type: :request do
 
       get '/posts/hello'
 
-      expect(last_response.body).to include(forms_script, recaptcha_api)
+      expect(last_response.body).to include(forms_script, 'window.RECAPTCHA_SITE_KEY = "site-key-1"')
+      expect(last_response.body).not_to include('google.com/recaptcha')
     end
   end
 
@@ -190,7 +191,8 @@ RSpec.describe 'Forms embedded in pages and posts', type: :request do
       get '/forms/contact'
 
       expect(last_response.body.scan(forms_script).length).to eq(1)
-      expect(last_response.body).to include(recaptcha_api, 'window.RECAPTCHA_SITE_KEY = "site-key-1"')
+      expect(last_response.body).to include('window.RECAPTCHA_SITE_KEY = "site-key-1"')
+      expect(last_response.body).not_to include('google.com/recaptcha')
     end
   end
 end

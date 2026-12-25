@@ -68,9 +68,9 @@ RSpec.describe 'Static post comments parity', type: :request do
 
         expect(built).to include(
           'id="comment-form"', 'id="comment-form-heading"', "POST_ID = #{post_record.id}", "<script src=\"/js/comments.js?v=#{V7CMS::VERSION}\"></script>",
-          'https://www.google.com/recaptcha/api.js?render=abc', 'RECAPTCHA_SITE_KEY = "abc"',
-          'RECAPTCHA_ENTERPRISE = false'
+          'RECAPTCHA_SITE_KEY = "abc"', 'RECAPTCHA_ENTERPRISE = false'
         )
+        expect(built).not_to include('google.com/recaptcha')
       end
 
       it 'uses the enterprise script when a project and API key are set too' do
@@ -79,7 +79,8 @@ RSpec.describe 'Static post comments parity', type: :request do
         ENV['RECAPTCHA_API_KEY'] = 'secret'
         publish_post
 
-        expect(built).to include('https://www.google.com/recaptcha/enterprise.js?render=abc', 'RECAPTCHA_ENTERPRISE = true')
+        expect(built).to include('RECAPTCHA_SITE_KEY = "abc"', 'RECAPTCHA_ENTERPRISE = true')
+        expect(built).not_to include('google.com/recaptcha')
       end
 
       it 'keeps the form but loads no reCAPTCHA without a site key' do
@@ -102,7 +103,6 @@ RSpec.describe 'Static post comments parity', type: :request do
 
         expect(built).to include('const RECAPTCHA_SITE_KEY = "a\\"b\\u003c/script\\u003e\\u0026c";')
         expect(built).not_to include('</script>&c')
-        expect(built).to include('render=a%22b%3C%2Fscript%3E%26c')
       end
 
       it 'leaves the form out when comments are off for the post' do
@@ -136,11 +136,34 @@ RSpec.describe 'Static post comments parity', type: :request do
       it_behaves_like 'a built post with comments'
     end
 
-    it 'loads the reCAPTCHA API exactly once for the comments block' do
+    it 'does not load the reCAPTCHA API with the page, and marks the section for the script' do
       ENV['RECAPTCHA_SITE_KEY'] = 'abc'
       publish_post
 
-      expect(built.scan('google.com/recaptcha').size).to eq(1)
+      expect(built).not_to include('google.com/recaptcha')
+      expect(built).to include('id="comments"')
+    end
+  end
+
+  describe 'lazy loading in the scripts' do
+    let(:comments) { File.read(File.expand_path('../../lib/v7cms/public/js/comments.js', __dir__)) }
+    let(:forms) { File.read(File.expand_path('../../lib/v7cms/public/js/forms.js', __dir__)) }
+
+    it 'does not fetch comments on DOMContentLoaded and waits for the section to come near the viewport' do
+      expect(comments).not_to match(/DOMContentLoaded'[^}]*loadComments\(/m)
+      expect(comments).to include('IntersectionObserver', "rootMargin: '300px'")
+    end
+
+    it 'builds the reCAPTCHA URL the page used to carry, in both scripts' do
+      [comments, forms].each do |source|
+        expect(source).to include('https://www.google.com/recaptcha/${enterprise ? \'enterprise\' : \'api\'}.js?render=${encodeURIComponent(key)}')
+      end
+    end
+
+    it 'loads reCAPTCHA on focus, pointer or touch, and submit' do
+      [comments, forms].each do |source|
+        expect(source).to include('focusin', 'pointerdown', 'touchstart')
+      end
     end
   end
 end
