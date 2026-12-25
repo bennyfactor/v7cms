@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.4.6] - 2026-12-24
 
 ### Changed
-- An error page the site keeps in `error/` (`401`, `403`, `404` or `500`, as `.html`, `.shtml` or `.php`) is now served by Apache itself: the generated `.htaccess` gets an `ErrorDocument` line for each one found. The file is used exactly as it is and never read or written by the build, so server-side includes in it work. Before, only the app used these files, read as plain text, so includes were sent as dead comments, and a 401 or 403 answered by Apache used the server default. A site with no `error/404.*` keeps the pre-built not-found page. **Needs the `.htaccess` regenerated**; regenerate it again after adding or removing an error page
+- An error page the site keeps in `error/` (`401`, `403`, `404` or `500`, as `.html`, `.shtml` or `.php`) is now served by Apache itself: the generated `.htaccess` gets an `ErrorDocument` line for each one found. The file is never modified, and for an error Apache answers it is served exactly as it is, so server-side includes in it work. Before, only the app used these files, read as plain text, so includes were sent as dead comments, and a 401 or 403 answered by Apache used the server default. A site with no `error/404.*` keeps the pre-built not-found page. **Needs the `.htaccess` regenerated**; regenerate it again after adding or removing an error page
 - A missing URL under an app prefix (`/posts/nope`) is still answered by the app, which sends the same file as plain text
 
 

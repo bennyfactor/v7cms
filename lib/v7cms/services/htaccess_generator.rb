@@ -46,9 +46,11 @@ module V7CMS
 
     private
 
-    # A page the site keeps in error/ (error/404.shtml, say) is served by
-    # Apache itself, never read by the app, so server-side includes in it work
-    # and the file is used exactly as it is. Only the site's own files count:
+    # For an error Apache answers itself, a page the site keeps in error/
+    # (error/404.shtml, say) is served by Apache as it is, so server-side
+    # includes in it work. Generating .htaccess only checks that the file exists.
+    # The app still reads the same files for the errors it answers, and for the
+    # pre-built not-found page. Only the site's own files count:
     # Apache cannot reach a file inside the gem. Without a 404 file of its own
     # the site gets the pre-built not-found page.
     def build_error_documents_block
