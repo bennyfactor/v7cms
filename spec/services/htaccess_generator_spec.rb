@@ -421,6 +421,38 @@ RSpec.describe HtaccessGenerator do
         expect(deny.match?('notes.txt')).to be true
         expect(deny.match?('README.md')).to be true
       end
+
+      describe 'text and JSON files in the root .well-known directory' do
+        def allow
+          Regexp.new(template[%r{<If "%\{REQUEST_URI\} =~ m#([^#]+)#">\s*Require all granted\s*</If>}, 1])
+        end
+
+        def json_block
+          Regexp.new(template[/^RedirectMatch 404 (\S*yml\|yaml\|json\S*)$/, 1])
+        end
+
+        it 'allows them again by path, also at the internal public/ target' do
+          %w[/.well-known/security.txt /.well-known/mta-sts.txt /.well-known/assetlinks.json
+             /public/.well-known/security.txt /.well-known/sub/x.json].each do |path|
+            expect(allow.match?(path)).to be(true), path
+          end
+        end
+
+        it 'does not allow the same file types anywhere else, or other types there' do
+          %w[/notes.txt /data.json /docs/.well-known/security.txt /public/notes.txt
+             /.well-known/notes.md /.well-known/conf.yml /.well-known/change-password].each do |path|
+            expect(allow.match?(path)).to be(false), path
+          end
+        end
+
+        it 'exempts .json there from the configuration-file block and nothing else' do
+          expect(json_block.match?('/.well-known/assetlinks.json')).to be false
+          expect(json_block.match?('/public/.well-known/gpc.json')).to be false
+          expect(json_block.match?('/data.json')).to be true
+          expect(json_block.match?('/.well-known/conf.yml')).to be true
+          expect(json_block.match?('/x/.well-known/a.json')).to be true
+        end
+      end
     end
 
     it 'sends HSTS only on HTTPS responses' do

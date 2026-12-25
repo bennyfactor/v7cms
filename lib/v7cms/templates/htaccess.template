@@ -42,7 +42,9 @@ RedirectMatch 404 \.(rb|ru|rake|erb)$
 
 # Block configuration files - YAML, JSON, INI, CONF
 # (The feeds are served by the app, or from pre-built .built files, so no exemption is needed)
-RedirectMatch 404 \.(yml|yaml|json|ini|conf|config)$
+# The root /.well-known/ may hold JSON (assetlinks.json, host-meta.json), so
+# .json there is exempt, also at its internal public/ target.
+RedirectMatch 404 ^(?!/(public/)?\.well-known/.*\.json$).*\.(yml|yaml|json|ini|conf|config)$
 # Block XML files in subdirectories or with specific names (the feeds and sitemap are built as .built files, so they are not affected)
 RedirectMatch 404 /.+/.+\.xml$
 RedirectMatch 404 ^/(config|database|settings|credentials|secret).*\.xml$
@@ -131,6 +133,14 @@ RedirectMatch 404 \.(sublime-project|sublime-workspace|code-workspace|iml|idea)$
         Deny from all
     </IfModule>
 </FilesMatch>
+
+# The deny blocks above see only a file's name. Text and JSON files in the
+# root /.well-known/ are meant to be read (security.txt from RFC 9116,
+# mta-sts.txt, assetlinks.json and others in the IANA registry), so they are
+# allowed again by path, also at the internal public/ target.
+<If "%{REQUEST_URI} =~ m#^/(public/)?\.well-known/.+\.(txt|json)$#">
+    Require all granted
+</If>
 
 # Protect backup files (double protection)
 <FilesMatch "(\.(bak|backup|swp|swo|orig|tmp|old|save|log)|~)$">
