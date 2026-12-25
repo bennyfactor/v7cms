@@ -398,6 +398,19 @@ RSpec.describe HtaccessGenerator do
         expect(blocked?('/.git/HEAD')).to be true
       end
 
+      it 'lets robots.txt and .well-known through at their internal public/ targets' do
+        allowed = %w[/public/robots.txt /public/.well-known/acme-challenge/abc123 /public/.well-known/security.txt]
+
+        expect(allowed.select { |path| blocked?(path) }).to be_empty
+      end
+
+      it 'still blocks other dotfiles and text files under public/' do
+        denied = %w[/public/notes.txt /public/docs/robots.txt /public/.env /public/.git/HEAD
+                    /public/uploads/.well-known/x /public/sub/.well-known/x]
+
+        expect(denied.reject { |path| blocked?(path) }).to be_empty
+      end
+
       it 'exempts the robots.txt basename from the FilesMatch text-file deny block' do
         # FilesMatch is evaluated against the basename only
         pattern = template[/<FilesMatch "([^"]*txt[^"]*)">\s*<IfModule mod_authz_core\.c>\s*Require all denied/, 1]

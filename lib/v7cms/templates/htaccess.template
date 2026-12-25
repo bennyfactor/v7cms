@@ -27,9 +27,11 @@ RewriteRule ^public/404\.built$ - [L]
 
 # Block ALL dotfiles and dot-directories (.env, .git, .gitignore, .htaccess, etc.)
 # This is the primary defense against config/secret leaks.
-# The root /.well-known/ is exempt: ACME (Let's Encrypt) challenges and other
-# RFC 8615 files live there. Nested dot-directories stay blocked.
-RedirectMatch 404 ^(?!/\.well-known/).*/\.
+# The root /.well-known/ is exempt, and so is public/.well-known/, the internal
+# target the rewrite rule for files kept in public/ serves it from. ACME
+# (Let's Encrypt) challenges and other RFC 8615 files live there. Nested
+# dot-directories stay blocked.
+RedirectMatch 404 ^(?!/(public/)?\.well-known/).*/\.
 
 # Block access to any potential secrets/credential files by name pattern
 # This matches files like secrets.txt, credentials.json but NOT /auth/ paths
@@ -55,8 +57,9 @@ RedirectMatch 404 (\.(bak|backup|swp|swo|orig|tmp|old|save)|~)$
 RedirectMatch 404 \.(log|logs)$
 
 # Block common non-compiled source files. Exempt: /robots.txt (crawlers must
-# read it) and the root /.well-known/ (e.g. security.txt).
-RedirectMatch 404 ^(?!/robots\.txt$|/\.well-known/).*\.(md|markdown|txt|rst)$
+# read it) and the root /.well-known/ (e.g. security.txt), each also at its
+# internal public/ target.
+RedirectMatch 404 ^(?!/(public/)?robots\.txt$|/(public/)?\.well-known/).*\.(md|markdown|txt|rst)$
 
 # Block lock files
 RedirectMatch 404 \.(lock)$

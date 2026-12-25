@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A page's vanity URL (`/about`) is a 404 under Apache until the page has been built; `/pages/about` is still served by the app in that case
 
 ### Fixed
+- `robots.txt` and `.well-known/` kept in `public/` are served again: the rule that serves files from `public/` rewrites to `/public/...`, where the text-file and dotfile blocks rejected them. Both exemptions now cover the `public/` targets; other dotfiles and text files there stay blocked
 - A redirect can no longer be saved for `/public` or anything under it, and the generated `.htaccess` lets Apache fetch the not-found page before any redirect rule applies, so a stored redirect cannot capture the error document
 - The generated `.htaccess` blocks the site's `views/` directory and `.erb` files. A site with its own templates in the document root had their source readable over HTTP
 - A redirect for `/sitemap.xml` that was moved and saved again in the same transaction no longer leaves the sitemap unbuilt: every short path the redirect had is remembered until the change is reported
