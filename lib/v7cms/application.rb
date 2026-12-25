@@ -316,6 +316,8 @@ module V7CMS
         # No published version - 404 for public, preview for admin
         if logged_in?
           @preview_mode = true
+          @record_type = 'post'
+          @record_id = @post.id
           @title = @post.title
           @post_content, @embedded_forms = expand_form_shortcodes(@post.content.to_s)
           @description = plain_text_excerpt(@post.content)

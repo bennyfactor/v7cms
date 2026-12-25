@@ -162,6 +162,11 @@ RSpec.describe 'Static post comments parity', type: :request do
       expect([comments, forms]).to all(include('RECAPTCHA_LOAD_TIMEOUT_MS = 10000', 'setTimeout', 'script.remove()'))
     end
 
+    it 'treats a script that loads without the reCAPTCHA API as a failed load, in both scripts' do
+      expect([comments, forms]).to all(include("else fail('reCAPTCHA loaded without its API')"))
+      expect([comments, forms]).not_to include(a_string_including('else succeed()'))
+    end
+
     it 'loads reCAPTCHA on focus, pointer or touch, and submit' do
       expect([comments, forms]).to all(include('focusin', 'pointerdown', 'touchstart'))
     end

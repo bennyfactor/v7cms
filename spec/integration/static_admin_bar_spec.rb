@@ -45,6 +45,23 @@ RSpec.describe 'Admin bar loader and record identity', type: :request do
     expect(last_response.body).to include("addEventListener('load'", "/js/admin-bar.js?v=#{V7CMS::VERSION}")
   end
 
+  it 'says which post an admin preview of an unpublished post is' do
+    draft = V7CMS::Post.create!(title: 'Draft', slug: 'draft', content: '<p>Body</p>')
+    user = V7CMS::User.create!(email: 'test@example.com', name: 'Test', provider: 'google_oauth2', uid: '12345', admin: true)
+    env 'rack.session', { user_id: user.id }
+
+    get '/posts/draft'
+
+    expect(last_response.status).to eq(200)
+    expect(body_tag(last_response.body)).to include('data-v7cms-type="post"', %(data-v7cms-id="#{draft.id}"))
+  end
+
+  it 'keeps the marker when the login check does not succeed' do
+    source = File.read(File.expand_path('../../lib/v7cms/public/js/admin-bar.js', __dir__))
+
+    expect(source.index('if (!response.ok) return;')).to be < source.index('clearMarker();')
+  end
+
   it 'says which post a built post page is' do
     post_record = publish_post
 
