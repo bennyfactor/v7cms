@@ -5,6 +5,11 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.8] - 2026-12-24
+
+### Changed
+- Under Apache, when the site has its own `error/404.*` page, a 404 the app answers for a page (an unknown post, for example) is handed back to Apache, which serves the site's page as it does for any other missing URL, so server-side includes work everywhere. API 404s are unchanged. No configuration; it needs the `.htaccess` from 0.4.6 or later
+
 ## [0.4.7] - 2026-12-24
 
 ### Added
