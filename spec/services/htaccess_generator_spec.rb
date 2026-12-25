@@ -305,6 +305,7 @@ RSpec.describe HtaccessGenerator do
           'api-spec.json' => 'blocked by the .json rule (unchanged); /api/spec is the reachable form',
           '404.html' => 'the route the builder renders the not-found page from; Apache serves 404.built',
           '*' => 'the vanity page catch-all: pages are served from built files',
+          'test' => 'not an app route: other specs register /test/... routes on the app class',
         }
       end
 
