@@ -489,7 +489,7 @@ module V7CMS
         # Ensure admin flag is set
         user.update!(admin: true) unless user.admin?
 
-        session[:user_id] = user.id
+        log_in(user)
         redirect '/admin/'
       else
         halt 401, json({ error: 'Authentication failed' })
@@ -513,12 +513,15 @@ module V7CMS
     # Logout
     post '/api/auth/logout' do
       session.clear
+      clear_admin_marker
       json({ success: true })
     end
 
     # Check auth status
     get '/api/auth/me' do
       if logged_in?
+        # Keep the page-side hint in step with the session.
+        set_admin_marker
         json({
           logged_in: true,
           user: {
@@ -531,6 +534,7 @@ module V7CMS
           }
         })
       else
+        clear_admin_marker
         json({ logged_in: false })
       end
     end

@@ -6,6 +6,31 @@ module V7CMS
       @current_user ||= User.find_by(id: session[:user_id]) if session[:user_id]
     end
 
+    # Every successful login goes through here.
+    def log_in(user)
+      session[:user_id] = user.id
+      set_admin_marker
+    end
+
+    # Name of the browser-session cookie that tells a page's script this
+    # browser may be an admin. It is a hint for the browser only: it carries no
+    # secret, grants nothing, and no server code reads or trusts it.
+    ADMIN_MARKER = 'v7cms_admin'
+
+    def set_admin_marker
+      response.set_cookie(ADMIN_MARKER, value: '1', path: '/', same_site: :lax,
+                                        httponly: false, secure: admin_marker_secure?)
+    end
+
+    def clear_admin_marker
+      response.delete_cookie(ADMIN_MARKER, path: '/', same_site: :lax, secure: admin_marker_secure?)
+    end
+
+    def admin_marker_secure?
+      opts = settings.sessions
+      opts.is_a?(Hash) && opts[:secure] ? true : false
+    end
+
     def logged_in?
       !!current_user
     end
