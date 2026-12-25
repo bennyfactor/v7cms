@@ -13,6 +13,14 @@ module V7CMS
     # listed as served another way.
     APP_PREFIXES = %w[api auth forms upload health feed posts pages].freeze
 
+    ERROR_DOCUMENTS_PLACEHOLDER = '{{ERROR_DOCUMENTS}}'.freeze
+
+    # Statuses Apache can answer by itself, and the extensions a site's own
+    # error page may have, in order of preference (the app's order).
+    ERROR_DOCUMENT_CODES = %w[401 403 404 500].freeze
+    ERROR_DOCUMENT_EXTENSIONS = %w[.html .shtml .php].freeze
+    BUILT_NOT_FOUND_DOCUMENT = '/public/404.built'
+
     def self.generate
       new.generate
     end
@@ -25,7 +33,9 @@ module V7CMS
     def generate
       template = File.read(TEMPLATE_PATH)
       redirects_block = build_redirects_block
-      output = template.gsub(PREFIXES_PLACEHOLDER) { APP_PREFIXES.join('|') }.gsub(PLACEHOLDER) { redirects_block }
+      output = template.gsub(PREFIXES_PLACEHOLDER) { APP_PREFIXES.join('|') }
+                       .gsub(ERROR_DOCUMENTS_PLACEHOLDER) { build_error_documents_block }
+                       .gsub(PLACEHOLDER) { redirects_block }
       File.write(output_path, output)
       Logger.new(STDOUT).info("HtaccessGenerator: .htaccess regenerated with #{V7CMS::Redirect.count} redirects")
       true
@@ -35,6 +45,33 @@ module V7CMS
     end
 
     private
+
+    # For an error Apache answers itself, a page the site keeps in error/
+    # (error/404.shtml, say) is served by Apache as it is, so server-side
+    # includes in it work. Generating .htaccess only checks that the file exists.
+    # The app still reads the same files for the errors it answers, and for the
+    # pre-built not-found page. Only the site's own files count:
+    # Apache cannot reach a file inside the gem. Without a 404 file of its own
+    # the site gets the pre-built not-found page.
+    def build_error_documents_block
+      documents = ERROR_DOCUMENT_CODES.to_h { |code| [code, site_error_document(code)] }
+      documents['404'] ||= BUILT_NOT_FOUND_DOCUMENT
+
+      lines = [
+        '# Error pages. A file the site keeps in error/ is served by Apache as it',
+        '# is, so server-side includes in it work. Without a 404 file of its own the',
+        '# site gets the pre-built not-found page; until that has been built Apache',
+        '# falls back to its own plain 404.',
+      ]
+      (lines + documents.compact.map { |code, path| "ErrorDocument #{code} #{path}" }).join("\n")
+    end
+
+    def site_error_document(code)
+      extension = ERROR_DOCUMENT_EXTENSIONS.find do |ext|
+        File.file?(File.join(V7CMS.project_root, 'error', "#{code}#{ext}"))
+      end
+      "/error/#{code}#{extension}" if extension
+    end
 
     def build_redirects_block
       redirects = V7CMS::Redirect.order(:short_path)

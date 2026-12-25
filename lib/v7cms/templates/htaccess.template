@@ -4,9 +4,7 @@ Options -Indexes +FollowSymLinks
 # Enable RewriteEngine for FastCGI routing
 RewriteEngine On
 
-# The pre-built not-found page. Until the site has been built Apache falls
-# back to its own plain 404.
-ErrorDocument 404 /public/404.built
+{{ERROR_DOCUMENTS}}
 
 # ============================================================================
 # ALLOW OAuth routes before security rules
@@ -15,10 +13,10 @@ ErrorDocument 404 /public/404.built
 RewriteCond %{REQUEST_URI} ^/index\.fcgi/auth/
 RewriteRule .* - [L]
 
-# The pre-built not-found page is fetched by Apache itself when it answers
-# 404. Stop here so no redirect or other rule applies to it, and so a site
+# An error page is fetched by Apache itself when it answers with that status.
+# Stop here so no redirect or other rule applies to it, and so a site
 # that has not been built yet gets Apache's own plain 404 without a loop.
-RewriteRule ^public/404\.built$ - [L]
+RewriteRule ^(public/404\.built|error/(401|403|404|500)\.(html|shtml|php))$ - [L]
 
 # ============================================================================
 # SECURITY: Block access to sensitive files and directories

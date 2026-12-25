@@ -265,7 +265,7 @@ RSpec.describe HtaccessGenerator do
       end
 
       it 'guards the error document once, after the OAuth pass-through and before the redirects' do
-        guard = 'RewriteRule ^public/404\.built$ - [L]'
+        guard = 'RewriteRule ^(public/404\.built|error/(401|403|404|500)\.(html|shtml|php))$ - [L]'
         source = template.lines.map(&:chomp)
 
         expect(source.count(guard)).to eq(1)
