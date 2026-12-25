@@ -13,7 +13,7 @@ RSpec.describe 'Admin marker cookie' do
   end
 
   def cleared?(line)
-    line.start_with?('v7cms_admin=;') && line.match?(/expires=Thu, 01 Jan 1970/i)
+    line.start_with?('v7cms_admin=;') && line.match?(/expires=Thu, 01 Jan 1970/i) && line.match?(%r{path=/(;|\z)}i)
   end
 
   describe 'on login' do
@@ -75,6 +75,13 @@ RSpec.describe 'Admin marker cookie' do
 
       expect(JSON.parse(last_response.body)['logged_in']).to be false
       expect(cleared?(marker_lines.first)).to be true
+      expect(marker_lines.first).to match(%r{path=/(;|\z)}i)
+    end
+
+    it 'is never cached' do
+      get '/api/auth/me', {}, session_env
+
+      expect(last_response.headers['Cache-Control']).to eq('no-store')
     end
   end
 

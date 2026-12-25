@@ -523,6 +523,8 @@ module V7CMS
 
     # Check auth status
     get '/api/auth/me' do
+      # The answer depends on the session cookie: never keep it.
+      headers 'Cache-Control' => 'no-store'
       if logged_in?
         # Keep the page-side hint in step with the session.
         set_admin_marker
