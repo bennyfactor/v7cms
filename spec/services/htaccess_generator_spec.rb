@@ -412,6 +412,13 @@ RSpec.describe HtaccessGenerator do
         expect(denied.reject { |path| blocked?(path) }).to be_empty
       end
 
+      it 'blocks dotfiles and dot-directories nested inside .well-known' do
+        denied = %w[/.well-known/.env /.well-known/acme-challenge/.git/HEAD
+                    /public/.well-known/.env /public/.well-known/x/.hidden/y]
+
+        expect(denied.reject { |path| blocked?(path) }).to be_empty
+      end
+
       it 'exempts the robots.txt basename from the FilesMatch text-file deny block' do
         # FilesMatch is evaluated against the basename only
         pattern = template[/<FilesMatch "([^"]*txt[^"]*)">\s*<IfModule mod_authz_core\.c>\s*Require all denied/, 1]

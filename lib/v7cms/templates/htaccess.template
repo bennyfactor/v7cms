@@ -29,9 +29,10 @@ RewriteRule ^public/404\.built$ - [L]
 # This is the primary defense against config/secret leaks.
 # The root /.well-known/ is exempt, and so is public/.well-known/, the internal
 # target the rewrite rule for files kept in public/ serves it from. ACME
-# (Let's Encrypt) challenges and other RFC 8615 files live there. Nested
-# dot-directories stay blocked.
-RedirectMatch 404 ^(?!/(public/)?\.well-known/).*/\.
+# (Let's Encrypt) challenges and other RFC 8615 files live there. Only the
+# .well-known segment itself is exempt: a dotfile or dot-directory inside it,
+# and a .well-known anywhere else, stay blocked.
+RedirectMatch 404 ^(?!/(public/)?\.well-known(/[^./][^/]*)*/?$).*/\.
 
 # Block access to any potential secrets/credential files by name pattern
 # This matches files like secrets.txt, credentials.json but NOT /auth/ paths
