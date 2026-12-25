@@ -65,4 +65,22 @@ RSpec.describe HtaccessGenerator, '.generate' do
     expect(lines.join("\n")).not_to include('{{ERROR_DOCUMENTS}}')
     expect(lines.index('ErrorDocument 404 /public/404.built')).to be > lines.index('RewriteEngine On')
   end
+
+  it 'has no rule for the path the app hands a 404 back to, before the final 404 rule' do
+    error_file('404.shtml')
+    described_class.generate
+    path = V7CMS::Application::NOT_FOUND_HANDBACK_PATH.delete_prefix('/')
+    rules = File.read(File.join(root, '.htaccess')).lines.map(&:strip).grep(/\ARewriteRule /)
+    # These three only apply after a RewriteCond: an app prefix, or a file that exists.
+    guarded = ['.*', '^(.*)$', '^(.+)$']
+    final = rules.index('RewriteRule ^ - [R=404,L]')
+
+    expect(final).not_to be_nil
+    expect(described_class::APP_PREFIXES.any? { |prefix| path.match?(%r{\A#{prefix}(/|\z)}) }).to be(false)
+    expect(path).not_to match(%r{\A([a-z0-9-]+(/[a-z0-9-]+)*)/?\z})
+    rules.first(final).each do |rule|
+      pattern = rule.split[1]
+      expect(path).not_to match(Regexp.new(pattern)), rule unless guarded.include?(pattern)
+    end
+  end
 end

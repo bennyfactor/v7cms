@@ -159,6 +159,29 @@ module V7CMS
     # Only serve custom HTML for non-API routes (preserve JSON responses for API)
     ERROR_PAGE_EXTENSIONS = %w[.html .shtml .php].freeze
 
+    # Path Apache is asked to look up when the app hands a 404 back. It is not an
+    # app prefix, not a vanity page path (underscores) and never a file.
+    NOT_FOUND_HANDBACK_PATH = '/__v7cms_not_found__'
+    ERROR_DOCUMENT_404 = %r{^ErrorDocument 404 /error/404\.}
+    @htaccess_404_cache = {}
+
+    class << self
+      # Whether the generated .htaccess names the site's own 404 page. The file
+      # is read once per modification time; missing or unreadable means false.
+      def site_error_page_wired?
+        path = File.join(V7CMS.project_root, '.htaccess')
+        mtime = File.mtime(path)
+        cached = @htaccess_404_cache[path]
+        return cached[1] if cached && cached[0] == mtime
+
+        answer = File.foreach(path).any? { |line| line.match?(ERROR_DOCUMENT_404) }
+        @htaccess_404_cache[path] = [mtime, answer]
+        answer
+      rescue SystemCallError, IOError
+        false
+      end
+    end
+
     # Helper to find custom error page file
     # Checks project root /error/ folder first, then gem's error folder
     def self.find_error_page(code)
@@ -295,6 +318,8 @@ module V7CMS
     # build request answers 200 so the builder accepts it; any other request
     # answers 404 with the same body a missing page gets.
     get '/404.html' do
+      return hand_back_not_found if hand_back_not_found?
+
       status env['v7cms.static_build'] ? 200 : 404
       not_found_page
     end
@@ -304,9 +329,7 @@ module V7CMS
       @post = V7CMS::Post.find_by(slug: params[:slug])
 
       if @post.nil?
-        status 404
-        @title = '404 - Page Not Found'
-        return erb :'404'
+        return not_found_template
       end
 
       # Check if post has a published version
@@ -314,18 +337,14 @@ module V7CMS
 
       if published_version.nil?
         # No published version - 404 for public, preview for admin
-        if logged_in?
-          @preview_mode = true
-          @record_type = 'post'
-          @record_id = @post.id
-          @title = @post.title
-          @post_content, @embedded_forms = expand_form_shortcodes(@post.content.to_s)
-          @description = plain_text_excerpt(@post.content)
-        else
-          status 404
-          @title = '404 - Page Not Found'
-          return erb :'404'
-        end
+        return not_found_template unless logged_in?
+
+        @preview_mode = true
+        @record_type = 'post'
+        @record_id = @post.id
+        @title = @post.title
+        @post_content, @embedded_forms = expand_form_shortcodes(@post.content.to_s)
+        @description = plain_text_excerpt(@post.content)
       else
         # Serve published version content
         prepare_post_view(published_version)
@@ -365,9 +384,7 @@ module V7CMS
       end
 
       if @page.nil?
-        status 404
-        @title = '404 - Page Not Found'
-        return erb :'404'
+        return not_found_template
       end
 
       prepare_page_view(@page)
@@ -2435,6 +2452,8 @@ module V7CMS
           content_type :json
           { error: 'Not found' }.to_json
         else
+          return hand_back_not_found if hand_back_not_found?
+
           not_found_page
         end
       end
@@ -2449,6 +2468,36 @@ module V7CMS
     # .php) if the project has one, else the 404 template in the layout. It
     # depends only on the site's content and settings, never on the request, so
     # the builder can write it to public/404.html.
+    # Every condition for answering an HTML 404 by handing it to Apache, so no
+    # route can forget one. See hand_back_not_found.
+    def hand_back_not_found?
+      return false if request.path_info.start_with?('/api/')
+      return false if response.content_type.to_s.include?('json')
+      return false if env['v7cms.static_build']
+      return false unless env['SERVER_SOFTWARE'].to_s.include?('Apache')
+      return false if request.path_info == NOT_FOUND_HANDBACK_PATH
+
+      self.class.site_error_page_wired?
+    end
+
+    # A 200 with a local Location makes Apache restart the request at that path,
+    # which does not exist, so Apache answers 404 with the site's own error page.
+    def hand_back_not_found
+      status 200
+      content_type :html
+      headers 'Location' => NOT_FOUND_HANDBACK_PATH
+      ''
+    end
+
+    # The themed 404 template, or the hand-back when Apache can serve the site's page.
+    def not_found_template
+      return hand_back_not_found if hand_back_not_found?
+
+      status 404
+      @title = '404 - Page Not Found'
+      erb :'404'
+    end
+
     def not_found_page
       content_type :html
       error_file = self.class.find_error_page(404)
