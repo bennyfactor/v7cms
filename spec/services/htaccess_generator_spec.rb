@@ -221,8 +221,7 @@ RSpec.describe HtaccessGenerator do
 
       def public_files_block
         ['# Any other file the site keeps in public/ (a favicon, images) is served from',
-         '# there. The not-found page is left out: it must answer with status 404.',
-         'RewriteCond %{REQUEST_URI} !^/404\.html$',
+         '# there.',
          'RewriteCond %{REQUEST_FILENAME} !-f',
          'RewriteCond %{DOCUMENT_ROOT}/public/$1 -f',
          'RewriteRule ^(.+)$ /public/$1 [L]',]
@@ -260,7 +259,7 @@ RSpec.describe HtaccessGenerator do
 
       it 'serves other files kept in public/ after the app block, then stops for a missing not-found page' do
         public_files = lines.index(public_files_block.first)
-        guard = lines.index('RewriteRule ^public/404\.html$ - [L]')
+        guard = lines.index('RewriteRule ^public/404\.built$ - [L]')
 
         expect(public_files).to eq(lines.index(app_block.first) + app_block.size + 1)
         expect(lines[public_files, public_files_block.size]).to eq(public_files_block)
@@ -275,8 +274,8 @@ RSpec.describe HtaccessGenerator do
       end
 
       it 'serves the pre-built 404 page as the error document' do
-        expect(lines).to include('ErrorDocument 404 /public/404.html')
-        expect(lines.index('ErrorDocument 404 /public/404.html')).to be > lines.index('RewriteEngine On')
+        expect(lines).to include('ErrorDocument 404 /public/404.built')
+        expect(lines.index('ErrorDocument 404 /public/404.built')).to be > lines.index('RewriteEngine On')
       end
 
       it 'leaves the vanity rule exclusions as they were' do
@@ -296,7 +295,7 @@ RSpec.describe HtaccessGenerator do
           'api-docs.html' => 'has its own condition in the app block',
           'sitemap.xml' => 'served from the built sitemap; the .xml rules block it otherwise (unchanged)',
           'api-spec.json' => 'blocked by the .json rule (unchanged); /api/spec is the reachable form',
-          '404.html' => 'a built file; its route exists for the builder',
+          '404.html' => 'the route the builder renders the not-found page from; Apache serves 404.built',
           '*' => 'the vanity page catch-all: pages are served from built files',
         }
       end
@@ -337,6 +336,13 @@ RSpec.describe HtaccessGenerator do
 
       expect(block).to include('Header set Cache-Control "no-cache"')
       expect(block).not_to include('max-age')
+    end
+
+    it 'sends the built not-found page as UTF-8 HTML that browsers revalidate' do
+      block = template[%r{<Files "404\.built">.*?</Files>}m]
+
+      expect(block).to include('ForceType "text/html; charset=utf-8"')
+      expect(block).to include('Header set Cache-Control "no-cache"')
     end
 
     it 'keeps the one hour cache for theme.css' do

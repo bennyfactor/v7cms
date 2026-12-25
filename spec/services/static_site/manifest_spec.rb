@@ -68,8 +68,8 @@ RSpec.describe V7CMS::StaticSite::Manifest do
   end
 
   describe 'the not-found page' do
-    it 'maps /404.html to the root file 404.html' do
-      expect(described_class.file_for('/404.html')).to eq('404.html')
+    it 'maps /404.html to the root file 404.built' do
+      expect(described_class.file_for('/404.html')).to eq('404.built')
     end
 
     it 'maps nothing else near it' do
@@ -89,8 +89,8 @@ RSpec.describe V7CMS::StaticSite::Manifest do
     end
 
     it 'is owned at the top level' do
-      expect(described_class::ROOT_FILES).to include('404.html')
-      expect(described_class::OWNED_GLOBS).to include('404.html')
+      expect(described_class::ROOT_FILES).to include('404.built')
+      expect(described_class::OWNED_GLOBS).to include('404.built')
     end
   end
 
@@ -118,7 +118,7 @@ RSpec.describe V7CMS::StaticSite::Manifest do
     end
 
     it 'owns exactly the feed files, the sitemap, the home page and the 404 page at the top level' do
-      expect(described_class::ROOT_FILES).to eq(%w[index.html 404.html sitemap.built])
+      expect(described_class::ROOT_FILES).to eq(%w[index.html 404.built sitemap.built])
       expect(described_class::ROOT_FILES).to be_frozen
       expect(described_class::OWNED_GLOBS).to include('feed/rss.built', 'feed/atom.built', 'sitemap.built', 'index.html')
       expect(described_class::OWNED_GLOBS).not_to include(a_string_matching(%r{\Afeed/\*}))

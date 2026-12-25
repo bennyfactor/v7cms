@@ -291,7 +291,7 @@ module V7CMS
       erb :index
     end
 
-    # The not-found page, built to public/404.html for Apache to show. A static
+    # The not-found page, built to public/404.built for Apache to show. A static
     # build request answers 200 so the builder accepts it; any other request
     # answers 404 with the same body a missing page gets.
     get '/404.html' do
@@ -2439,8 +2439,8 @@ module V7CMS
     end
 
     # /404.html is answered by its route, never by a file in the public folder:
-    # the builder's own request must render the page afresh, and a visitor must
-    # get status 404 even once the built file exists.
+    # the builder's own request must render the page afresh, not copy a
+    # public/404.html the site keeps for itself.
     def static!(*)
       return if request.path_info == '/404.html'
 

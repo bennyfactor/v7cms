@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe 'Pre-built 404 page', type: :request do
   let(:root) { V7CMS::StaticSite.root }
-  let(:file) { File.join(root, '404.html') }
+  let(:file) { File.join(root, '404.built') }
 
   def app
     CMS
@@ -78,6 +78,29 @@ RSpec.describe 'Pre-built 404 page', type: :request do
     expect(V7CMS::StaticSite::ChangeMap.paths_for(V7CMS::Post.find_by!(slug: 'story'))).not_to include('/404.html')
   end
 
+  context 'when the site keeps its own public/404.html' do
+    let(:own) { File.join(root, '404.html') }
+
+    before do
+      FileUtils.mkdir_p(root)
+      File.write(own, 'the site own page')
+    end
+
+    it 'leaves it untouched by a build, and builds the page beside it' do
+      V7CMS::StaticSite.build_all
+
+      expect(File.read(own)).to eq('the site own page')
+      expect(File.exist?(file)).to be(true)
+    end
+
+    it 'never prunes it' do
+      V7CMS::StaticSite.build_all
+      V7CMS::StaticSite.build_all
+
+      expect(File.read(own)).to eq('the site own page')
+    end
+  end
+
   context 'when the builder root is the public folder the app serves static files from' do
     around do |example|
       previous = CMS.public_folder
@@ -98,10 +121,13 @@ RSpec.describe 'Pre-built 404 page', type: :request do
       expect(File.read(file)).to include('Second Title')
     end
 
-    it 'still answers /404.html with status 404 once the file exists' do
+    it 'builds the rendered page, not the site own public/404.html, which the static file handler would serve' do
+      File.write(File.join(root, '404.html'), 'the site own page')
+
       V7CMS::StaticSite.build_all
 
-      expect(get_as_visitor('/404.html').status).to eq(404)
+      expect(File.read(file)).to eq(get_as_visitor('/no-such-page').body)
+      expect(File.read(File.join(root, '404.html'))).to eq('the site own page')
     end
   end
 end

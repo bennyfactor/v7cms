@@ -6,7 +6,7 @@ RewriteEngine On
 
 # The pre-built not-found page. Until the site has been built Apache falls
 # back to its own plain 404.
-ErrorDocument 404 /public/404.html
+ErrorDocument 404 /public/404.built
 
 # ============================================================================
 # ALLOW OAuth routes before security rules
@@ -180,6 +180,13 @@ Header set Cache-Control "no-cache" env=REDIRECT_static_xml
     ForceType "application/xml; charset=utf-8"
 </Files>
 
+# The built not-found page is HTML, revalidated like built HTML. It ends in
+# .built so that it never takes the place of a public/404.html the site keeps.
+<Files "404.built">
+    ForceType "text/html; charset=utf-8"
+    Header set Cache-Control "no-cache"
+</Files>
+
 # No-cache headers for dynamic content served through FastCGI.
 # RewriteRule [E=VAR] creates REDIRECT_VAR after internal redirect,
 # so we match the redirected variable name.
@@ -297,15 +304,14 @@ RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^(.*)$ /index.fcgi/$1 [QSA,E=is_fcgi_request:1,L]
 
 # Any other file the site keeps in public/ (a favicon, images) is served from
-# there. The not-found page is left out: it must answer with status 404.
-RewriteCond %{REQUEST_URI} !^/404\.html$
+# there.
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{DOCUMENT_ROOT}/public/$1 -f
 RewriteRule ^(.+)$ /public/$1 [L]
 
 # Before the site has been built there is no not-found page. Stop here so
 # Apache answers with its own plain 404 and does not look for the page again.
-RewriteRule ^public/404\.html$ - [L]
+RewriteRule ^public/404\.built$ - [L]
 
 # Anything else that is not a real file or directory does not exist. Apache
 # answers 404 with the pre-built page, without starting the app.

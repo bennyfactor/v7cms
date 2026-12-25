@@ -6,7 +6,7 @@ module V7CMS
     # published posts, and the published pages (standard and layout pages).
     # The feeds and the sitemap are built too, but only once the site URL is set:
     # they need absolute URLs, and a build has no request to take them from.
-    # The not-found page is built too, as 404.html: Apache shows it for any URL the app does not serve.
+    # The not-found page is built too, as 404.built (not 404.html, which a site may keep itself): Apache shows it for any URL the app does not serve.
     module Manifest
       # The only top-level directories under public/ the builder writes to or
       # removes from, plus the only files it writes at the top level (the home
@@ -19,7 +19,7 @@ module V7CMS
       # else in feed/, is ever written or deleted.
       OWNED_DIRS = %w[posts pages].freeze
       ROOT_FILE = 'index.html'
-      NOT_FOUND_FILE = '404.html'
+      NOT_FOUND_FILE = '404.built'
       ROOT_FILES = [ROOT_FILE, NOT_FOUND_FILE, 'sitemap.built'].freeze
       FEED_FILES = %w[feed/rss.built feed/atom.built].freeze
       OWNED_GLOBS = (OWNED_DIRS.map { |dir| "#{dir}/**/index.html" } + ROOT_FILES + FEED_FILES).freeze
