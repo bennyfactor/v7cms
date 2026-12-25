@@ -158,6 +158,10 @@ RSpec.describe 'Static post comments parity', type: :request do
       expect([comments, forms]).to all(include('https://www.google.com/recaptcha/${enterprise ? \'enterprise\' : \'api\'}.js?render=${encodeURIComponent(key)}'))
     end
 
+    it 'gives up on a reCAPTCHA load after 10 seconds, in both scripts' do
+      expect([comments, forms]).to all(include('RECAPTCHA_LOAD_TIMEOUT_MS = 10000', 'setTimeout', 'script.remove()'))
+    end
+
     it 'loads reCAPTCHA on focus, pointer or touch, and submit' do
       expect([comments, forms]).to all(include('focusin', 'pointerdown', 'touchstart'))
     end
