@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Apache starts the app only for the app's own prefixes (`/api`, `/auth`, `/forms`, `/upload`, `/health`, `/feed`, `/posts`, `/pages`) and `/api-docs.html`. Any other path that is not a real file, directory or built page is answered 404 by Apache with the pre-built page, so bots asking for `/wp-login.php` and similar no longer start Ruby. The list of prefixes lives in one place, `HtaccessGenerator::APP_PREFIXES`, and a spec fails if the app gains a route that Apache would not send to it. **Needs the `.htaccess` regenerated**
-- **Behaviour change:** the short-slug fallback is removed. A child page was reachable at `/child` and `/pages/child` as well as `/parent/child` whenever its slug was unique; now it is reachable only at its full path, and `/child` is a 404. To keep an old short URL working, add a redirect from `/child` to `/parent/child`
+- **Behaviour change:** the short-slug fallback is removed. A child page was reachable at `/child` and `/pages/child` as well as `/parent/child` whenever its slug was unique; now it is reachable only at its full path, and `/child` is a 404. An old `/pages/child` link to a child page now redirects (301) to `/pages/parent/child` when exactly one published page has that slug. Bare `/child` needs an explicit redirect from `/child` to `/parent/child`
 - A file the site keeps at the top of `public/` (a favicon, an images folder) is served by Apache from there. The app used to serve these; with the new routing it no longer sees the request
 - A page's vanity URL (`/about`) is a 404 under Apache until the page has been built; `/pages/about` is still served by the app in that case
 

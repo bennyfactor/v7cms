@@ -353,6 +353,13 @@ module V7CMS
       slug_path = strip_trailing_slash(params[:splat].first)
       @page = resolve_page(slug_path)
 
+      # An old /pages/<slug> link to a child page goes to the page's full path.
+      # Only a slug that names exactly one published page redirects; the short
+      # URL itself is never built or served.
+      if @page.nil? && (child = unique_page_with_slug(slug_path))
+        redirect "/pages/#{child.full_slug_path}", 301
+      end
+
       if @page.nil?
         status 404
         @title = '404 - Page Not Found'
@@ -2987,6 +2994,15 @@ module V7CMS
       # A page is reachable only at its full path. A child page has no short
       # URL unless a Redirect gives it one.
       V7CMS::Page.published.find_by(full_slug_path: slug_path)
+    end
+
+    # The one published page whose slug is this single segment, or nil when
+    # there are none, several, or the path has more than one segment.
+    def unique_page_with_slug(slug_path)
+      return if slug_path.blank? || slug_path.include?('/')
+
+      matches = V7CMS::Page.published.where(slug: slug_path).limit(2).to_a
+      matches.first if matches.size == 1
     end
 
     def extract_theme_from_model(theme)
