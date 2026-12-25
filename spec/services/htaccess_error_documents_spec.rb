@@ -66,21 +66,45 @@ RSpec.describe HtaccessGenerator, '.generate' do
     expect(lines.index('ErrorDocument 404 /public/404.built')).to be > lines.index('RewriteEngine On')
   end
 
-  it 'has no rule for the path the app hands a 404 back to, before the final 404 rule' do
-    error_file('404.shtml')
-    described_class.generate
-    path = V7CMS::Application::NOT_FOUND_HANDBACK_PATH.delete_prefix('/')
-    rules = File.read(File.join(root, '.htaccess')).lines.map(&:strip).grep(/\ARewriteRule /)
-    # These three only apply after a RewriteCond: an app prefix, or a file that exists.
-    guarded = ['.*', '^(.*)$', '^(.+)$']
-    final = rules.index('RewriteRule ^ - [R=404,L]')
+  describe 'the path the app hands a 404 back to' do
+    let(:path) { V7CMS::Application::NOT_FOUND_HANDBACK_PATH.delete_prefix('/') }
+    let(:reserve_rule) { "RewriteRule ^#{path}/?$ - [R=404,L]" }
 
-    expect(final).not_to be_nil
-    expect(described_class::APP_PREFIXES.any? { |prefix| path.match?(%r{\A#{prefix}(/|\z)}) }).to be(false)
-    expect(path).not_to match(%r{\A([a-z0-9-]+(/[a-z0-9-]+)*)/?\z})
-    rules.first(final).each do |rule|
-      pattern = rule.split[1]
-      expect(path).not_to match(Regexp.new(pattern)), rule unless guarded.include?(pattern)
+    def generated_lines
+      V7CMS::Redirect.create!(short_path: '/old', target_path: '/pages/about')
+      described_class.generate
+      File.read(File.join(root, '.htaccess')).lines.map(&:strip)
+    end
+
+    it 'is the same in the app and in the redirect model' do
+      expect(V7CMS::Redirect::NOT_FOUND_HANDBACK_PATH).to eq(V7CMS::Application::NOT_FOUND_HANDBACK_PATH)
+    end
+
+    it 'is answered 404 before the redirects and every rule that serves a file or the app' do
+      lines = generated_lines
+      reserve = lines.index(reserve_rule)
+      later = ['RewriteRule ^old/?$ /pages/about [R=301,L]', 'RewriteRule ^(.+)$ /public/$1 [L]',
+               'RewriteRule ^(.*)$ /index.fcgi/$1 [QSA,E=is_fcgi_request:1,L]',]
+
+      expect(reserve).not_to be_nil
+      expect(later.map { |rule| lines.index(rule) }).to all(be > reserve)
+    end
+
+    it 'is matched by no rewrite rule before the one that reserves it' do
+      rules = generated_lines.grep(/\ARewriteRule /)
+      # This one only applies after a RewriteCond on the OAuth path.
+      guarded = ['.*']
+
+      rules.first(rules.index(reserve_rule)).each do |rule|
+        pattern = rule.split[1]
+        expect(path).not_to match(Regexp.new(pattern)), rule unless guarded.include?(pattern)
+      end
+    end
+
+    it 'cannot be the source of a custom redirect' do
+      [V7CMS::Application::NOT_FOUND_HANDBACK_PATH, "#{V7CMS::Application::NOT_FOUND_HANDBACK_PATH}/x"].each do |short|
+        expect(V7CMS::Redirect.new(short_path: short, target_path: '/pages/about')).not_to be_valid
+      end
     end
   end
 end
