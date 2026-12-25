@@ -3,7 +3,7 @@
 <%# Comments closed: existing approved comments stay visible, but no form, no reCAPTCHA key or script. %>
 <% recaptcha_key = comments_open ? ENV['RECAPTCHA_SITE_KEY'].to_s.strip : '' %>
 <!-- Comments Section -->
-<div class="max-w-3xl mx-auto mt-12 px-4">
+<div id="comments" class="max-w-3xl mx-auto mt-12 px-4">
   <h2 class="text-2xl font-bold mb-6">Comments (<span id="comment-count">0</span>)</h2>
 
   <% if comments_open %>
@@ -61,16 +61,7 @@
 </div>
 
 <% recaptcha_enterprise = !recaptcha_key.empty? && ENV['RECAPTCHA_PROJECT_ID'] && ENV['RECAPTCHA_API_KEY'] %>
-<% unless recaptcha_key.empty? %>
-<!-- reCAPTCHA Script (Enterprise or Standard v3) -->
-<% @recaptcha_api_loaded = true %>
-<% if recaptcha_enterprise %>
-<script src="https://www.google.com/recaptcha/enterprise.js?render=<%= Rack::Utils.escape(recaptcha_key) %>"></script>
-<% else %>
-<script src="https://www.google.com/recaptcha/api.js?render=<%= Rack::Utils.escape(recaptcha_key) %>"></script>
-<% end %>
-<% end %>
-
+<%# comments.js loads Google's reCAPTCHA script from the key and flag below when the form is first used. %>
 <!-- Comments JavaScript -->
 <script>
   const POST_ID = <%= @post.id %>;

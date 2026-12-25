@@ -316,6 +316,8 @@ module V7CMS
         # No published version - 404 for public, preview for admin
         if logged_in?
           @preview_mode = true
+          @record_type = 'post'
+          @record_id = @post.id
           @title = @post.title
           @post_content, @embedded_forms = expand_form_shortcodes(@post.content.to_s)
           @description = plain_text_excerpt(@post.content)
@@ -328,6 +330,8 @@ module V7CMS
         # Serve published version content
         prepare_post_view(published_version)
         @canonical_path = "/posts/#{@post.slug}"
+        @record_type = 'post'
+        @record_id = @post.id
       end
 
       @settings = V7CMS::Setting.instance
@@ -368,6 +372,8 @@ module V7CMS
 
       prepare_page_view(@page)
       @canonical_path = page_canonical_path(@page)
+      @record_type = 'page'
+      @record_id = @page.id
 
       # Check if page uses a layout template (blog_grid, blog_list, etc.)
       if @page.uses_layout_template?
@@ -489,7 +495,7 @@ module V7CMS
         # Ensure admin flag is set
         user.update!(admin: true) unless user.admin?
 
-        session[:user_id] = user.id
+        log_in(user)
         redirect '/admin/'
       else
         halt 401, json({ error: 'Authentication failed' })
@@ -513,12 +519,17 @@ module V7CMS
     # Logout
     post '/api/auth/logout' do
       session.clear
+      clear_admin_marker
       json({ success: true })
     end
 
     # Check auth status
     get '/api/auth/me' do
+      # The answer depends on the session cookie: never keep it.
+      headers 'Cache-Control' => 'no-store'
       if logged_in?
+        # Keep the page-side hint in step with the session.
+        set_admin_marker
         json({
           logged_in: true,
           user: {
@@ -531,6 +542,7 @@ module V7CMS
           }
         })
       else
+        clear_admin_marker
         json({ logged_in: false })
       end
     end
@@ -2385,6 +2397,8 @@ module V7CMS
 
       prepare_page_view(@page)
       @canonical_path = page_canonical_path(@page)
+      @record_type = 'page'
+      @record_id = @page.id
 
       if @page.uses_layout_template?
         @items = published_list_items(@page.items_for_display)

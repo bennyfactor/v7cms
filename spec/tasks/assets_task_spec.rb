@@ -37,7 +37,7 @@ RSpec.describe 'v7cms:assets rake task' do # rubocop:disable RSpec/DescribeClass
     it 'symlinks each gem JS file individually' do
       run_assets_task
       js_dir = File.join(project_public, 'js')
-      %w[admin.js comments.js forms.js].each do |js_file|
+      %w[admin.js admin-bar.js comments.js forms.js].each do |js_file|
         target = File.join(js_dir, js_file)
         expect(File.symlink?(target)).to be(true), "Expected #{js_file} to be a symlink"
         expect(File.readlink(target)).to eq(File.join(gem_public, 'js', js_file))
