@@ -16,6 +16,10 @@ module V7CMS
 
     RESERVED_PATHS = %w[/ /admin /api /auth /feed /posts /pages].freeze
 
+    # The path the app names when it hands a 404 back to Apache (see
+    # Application::NOT_FOUND_HANDBACK_PATH). It must never resolve to anything.
+    NOT_FOUND_HANDBACK_PATH = '/__v7cms_not_found__'.freeze
+
     # Every short path this redirect had before a save since the last reported
     # commit. previous_changes only describes the last save, so a redirect moved
     # and saved again in one transaction would otherwise lose its first path.
@@ -67,7 +71,7 @@ module V7CMS
 
       # /public is always reserved: the generated .htaccess rewrites to it
       # internally, so a redirect there can never be right.
-      reserved_paths |= ['/public']
+      reserved_paths |= ['/public', NOT_FOUND_HANDBACK_PATH]
 
       errors.add(:short_path, "conflicts with reserved path") if reserved_paths.any? { |r| short_path == r || short_path.start_with?("#{r}/") }
     end
