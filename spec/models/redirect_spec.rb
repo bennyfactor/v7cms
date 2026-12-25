@@ -126,6 +126,21 @@ RSpec.describe Redirect, type: :model do
       expect(redirect).to be_valid
     end
 
+    it 'rejects /public and everything under it, whatever the reserved list says' do
+      allow(HtaccessGenerator).to receive(:generate).and_return(true)
+      Setting.instance.update!(reserved_redirect_paths: '/admin,/api')
+
+      %w[/public /public/404.built /public/pages/x/index.html].each do |path|
+        redirect = Redirect.new(short_path: path, target_path: '/posts/test')
+        expect(redirect).not_to be_valid, "expected #{path} rejected"
+        expect(redirect.errors[:short_path]).to include('conflicts with reserved path')
+      end
+    end
+
+    it 'allows a path that only starts with the letters of public' do
+      expect(Redirect.new(short_path: '/publications', target_path: '/posts/test')).to be_valid
+    end
+
     context 'with custom reserved paths from settings' do
       before do
         # Mock HtaccessGenerator to avoid file operations

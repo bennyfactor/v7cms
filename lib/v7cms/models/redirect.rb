@@ -65,6 +65,10 @@ module V7CMS
       end
       reserved_paths = RESERVED_PATHS if reserved_paths.empty?
 
+      # /public is always reserved: the generated .htaccess rewrites to it
+      # internally, so a redirect there can never be right.
+      reserved_paths |= ['/public']
+
       errors.add(:short_path, "conflicts with reserved path") if reserved_paths.any? { |r| short_path == r || short_path.start_with?("#{r}/") }
     end
 

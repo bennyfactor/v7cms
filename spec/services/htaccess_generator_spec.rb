@@ -257,13 +257,21 @@ RSpec.describe HtaccessGenerator do
         expect(lines.index('RewriteRule ^$ /index.fcgi/ [QSA,E=is_fcgi_request:1,L]')).to be < app
       end
 
-      it 'serves other files kept in public/ after the app block, then stops for a missing not-found page' do
+      it 'serves other files kept in public/ right after the app block' do
         public_files = lines.index(public_files_block.first)
-        guard = lines.index('RewriteRule ^public/404\.built$ - [L]')
 
         expect(public_files).to eq(lines.index(app_block.first) + app_block.size + 1)
         expect(lines[public_files, public_files_block.size]).to eq(public_files_block)
-        expect(guard).to be_between(public_files, lines.size - not_found_block.size)
+      end
+
+      it 'guards the error document once, after the OAuth pass-through and before the redirects' do
+        guard = 'RewriteRule ^public/404\.built$ - [L]'
+        source = template.lines.map(&:chomp)
+
+        expect(source.count(guard)).to eq(1)
+        expect(source.index(guard)).to be > source.index('RewriteRule .* - [L]')
+        expect(source.index(guard)).to be < source.index('{{REDIRECTS}}')
+        expect(source.index(guard)).to be < source.index('RewriteRule ^admin/?$ /public/admin/index.html [L]')
       end
 
       it 'no longer sends every other path to the app' do
