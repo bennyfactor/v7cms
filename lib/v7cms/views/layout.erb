@@ -75,7 +75,7 @@
 
     <%= erb :'partials/_head_custom', layout: false %>
 </head>
-<body class="bg-gray-50 min-h-screen flex flex-col">
+<body class="bg-gray-50 min-h-screen flex flex-col"<% if @record_type && @record_id %> data-v7cms-type="<%= h(@record_type) %>" data-v7cms-id="<%= h(@record_id) %>"<% end %>>
     <% if @full_page %>
     <%# A layout template that sets @full_page = true owns the whole viewport
         (e.g. a fixed-position landing page); skip the site header/main/footer. %>
@@ -102,7 +102,6 @@
                 </div>
                 <nav class="flex space-x-6 items-center" id="main-nav">
                     <%= render_menu('header') %>
-                    <!-- Admin link injected via JavaScript -->
                 </nav>
             </div>
         </div>
@@ -129,39 +128,15 @@
     </footer>
     <% end %>
 
-    <!-- Auth-based UI injection -->
+    <!-- Admin bar: the script is only fetched in a browser that holds the v7cms_admin marker cookie -->
     <script>
-        (async function() {
-            try {
-                const response = await fetch('/api/auth/me');
-                const data = await response.json();
-
-                if (data.logged_in) {
-                    // Add admin link to navigation
-                    const nav = document.getElementById('main-nav');
-                    if (nav) {
-                        const adminLink = document.createElement('a');
-                        adminLink.href = '/admin/';
-                        adminLink.className = 'text-gray-600 hover:text-gray-900 transition';
-                        adminLink.textContent = 'Admin';
-                        nav.appendChild(adminLink);
-                    }
-
-                    // Replace empty posts CTA with admin panel link
-                    const emptyCta = document.getElementById('empty-posts-cta');
-                    if (emptyCta) {
-                        emptyCta.innerHTML = `
-                            <p class="text-gray-500 mb-6">Get started by creating your first post in the admin panel.</p>
-                            <a href="/admin/" class="inline-block bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-6 rounded-lg shadow transition">
-                                Go to Admin Panel
-                            </a>
-                        `;
-                    }
-                }
-            } catch (error) {
-                console.error('Failed to check auth status:', error);
-            }
-        })();
+        window.addEventListener('load', function () {
+            if (!/(?:^|;\s*)v7cms_admin=1/.test(document.cookie)) return;
+            var s = document.createElement('script');
+            s.src = '/js/admin-bar.js?v=<%= V7CMS::VERSION %>';
+            s.defer = true;
+            document.body.appendChild(s);
+        });
     </script>
 
     <% if @embedded_forms.present? %>

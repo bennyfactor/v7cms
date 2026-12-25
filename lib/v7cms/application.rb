@@ -328,6 +328,8 @@ module V7CMS
         # Serve published version content
         prepare_post_view(published_version)
         @canonical_path = "/posts/#{@post.slug}"
+        @record_type = 'post'
+        @record_id = @post.id
       end
 
       @settings = V7CMS::Setting.instance
@@ -368,6 +370,8 @@ module V7CMS
 
       prepare_page_view(@page)
       @canonical_path = page_canonical_path(@page)
+      @record_type = 'page'
+      @record_id = @page.id
 
       # Check if page uses a layout template (blog_grid, blog_list, etc.)
       if @page.uses_layout_template?
@@ -2389,6 +2393,8 @@ module V7CMS
 
       prepare_page_view(@page)
       @canonical_path = page_canonical_path(@page)
+      @record_type = 'page'
+      @record_id = @page.id
 
       if @page.uses_layout_template?
         @items = published_list_items(@page.items_for_display)
