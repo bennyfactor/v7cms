@@ -2464,10 +2464,6 @@ module V7CMS
     # Helper Methods
     # =========================================================================
 
-    # The body of the not-found page: a custom error page file (.html, .shtml,
-    # .php) if the project has one, else the 404 template in the layout. It
-    # depends only on the site's content and settings, never on the request, so
-    # the builder can write it to public/404.html.
     # Every condition for answering an HTML 404 by handing it to Apache, so no
     # route can forget one. See hand_back_not_found.
     def hand_back_not_found?
@@ -2498,6 +2494,10 @@ module V7CMS
       erb :'404'
     end
 
+    # The body of the not-found page: a custom error page file (.html, .shtml,
+    # .php) if the project has one, else the 404 template in the layout. It
+    # depends only on the site's content and settings, never on the request, so
+    # the builder can write it to public/404.html.
     def not_found_page
       content_type :html
       error_file = self.class.find_error_page(404)

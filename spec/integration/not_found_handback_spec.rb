@@ -144,7 +144,7 @@ RSpec.describe 'Handing an HTML 404 back to Apache', type: :request do
 
   it 'reads the .htaccess once per modification time' do
     visit('/no-such-thing')
-    expect(File).not_to receive(:read).with(htaccess_path)
+    expect(File).not_to receive(:foreach).with(htaccess_path)
     visit('/other-thing')
   end
 

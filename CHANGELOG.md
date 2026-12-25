@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.4.8] - 2026-12-24
 
 ### Changed
-- Under Apache, when the site has its own `error/404.*` page, a 404 the app answers for a page (an unknown post, for example) is handed back to Apache, which serves the site's page as it does for any other missing URL, so server-side includes work everywhere. API 404s are unchanged. No configuration; it needs the `.htaccess` from 0.4.6 or later
+- Under Apache, when the site has its own `error/404.*` page, a 404 the app answers for a page (an unknown post, for example) is handed back to Apache, which serves the site's page as it does for any other missing URL, so server-side includes work for those 404s too. API 404s are unchanged, and so are 403 and 500 responses from the app and the short plain-text 404s for a missing script or upload. It applies under Apache with FastCGI or CGI; another server in front of the app gets the app's own 404 as before. No configuration; it needs the `.htaccess` from 0.4.6 or later
 
 ## [0.4.7] - 2026-12-24
 
