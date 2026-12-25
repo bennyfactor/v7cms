@@ -134,7 +134,6 @@
             if (!/(?:^|;\s*)v7cms_admin=1/.test(document.cookie)) return;
             var s = document.createElement('script');
             s.src = '/js/admin-bar.js?v=<%= V7CMS::VERSION %>';
-            s.defer = true;
             document.body.appendChild(s);
         });
     </script>
