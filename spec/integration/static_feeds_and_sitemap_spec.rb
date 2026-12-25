@@ -319,6 +319,33 @@ RSpec.describe 'Static feeds and sitemap', type: :request do
       expect(built?('sitemap.built')).to be(true)
     end
 
+    it 'builds the sitemap again when the redirect is moved and saved again in one transaction' do
+      publish_post(title: 'A story', slug: 'a-story')
+      redirect = V7CMS::Redirect.create!(short_path: '/sitemap.xml', target_path: '/elsewhere')
+      expect(built?('sitemap.built')).to be(false)
+
+      V7CMS::StaticSite.deferring do
+        V7CMS::Redirect.transaction do
+          redirect.update!(short_path: '/old-sitemap')
+          redirect.update!(target_path: '/elsewhere-too')
+        end
+      end
+
+      expect(built?('sitemap.built')).to be(true)
+    end
+
+    it 'builds the sitemap again when a legacy redirect stored as /sitemap.xml/ is deleted' do
+      publish_post(title: 'A story', slug: 'a-story')
+      redirect = V7CMS::Redirect.create!(short_path: '/legacy-sitemap', target_path: '/elsewhere')
+      redirect.update_column(:short_path, '/sitemap.xml/') # as rows saved before normalization were stored
+      V7CMS::StaticSite.build_all
+      expect(built?('sitemap.built')).to be(false)
+
+      redirect.destroy!
+
+      expect(built?('sitemap.built')).to be(true)
+    end
+
     it 'leaves the built files alone for a redirect on an unrelated path' do
       publish_post(title: 'A story', slug: 'a-story')
       expect(V7CMS::StaticSite::ChangeMap.paths_for(V7CMS::Redirect.create!(short_path: '/old', target_path: '/new'))).to eq([])

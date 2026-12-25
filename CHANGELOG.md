@@ -5,6 +5,28 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.5] - 2026-12-23
+
+### Added
+- A pre-built 404 page, `public/404.built`, rendered from the same page the app shows for a missing URL (the route `/404.html` answers 404 to a visitor and 200 to the builder). It is rebuilt with every site-wide change. It is not called `404.html`, so a `public/404.html` the site keeps is never overwritten or pruned. Apache shows it, without starting the app, for any URL outside the app's own prefixes that is not a file, a built page or a redirect. A missing URL under an app prefix (`/posts/nope`, `/api/nope`) still gets the app's own 404
+
+### Changed
+- Apache starts the app only for the app's own prefixes (`/api`, `/auth`, `/forms`, `/upload`, `/health`, `/feed`, `/posts`, `/pages`) and `/api-docs.html`. Any other path that is not a real file, directory or built page is answered 404 by Apache with the pre-built page, so bots asking for `/wp-login.php` and similar no longer start Ruby. The list of prefixes lives in one place, `HtaccessGenerator::APP_PREFIXES`, and a spec fails if the app gains a route that Apache would not send to it. **Needs the `.htaccess` regenerated**
+- **Behaviour change:** the short-slug fallback is removed. A child page was reachable at `/child` and `/pages/child` as well as `/parent/child` whenever its slug was unique; now it is reachable only at its full path, and `/child` is a 404. An old `/pages/child` link to a child page now redirects (301) to `/pages/parent/child` when exactly one published page has that slug. Bare `/child` needs an explicit redirect from `/child` to `/parent/child`
+- A file the site keeps at the top of `public/` (a favicon, an images folder) is served by Apache from there. The app used to serve these; with the new routing it no longer sees the request
+- A page's vanity URL (`/about`) is a 404 under Apache until the page has been built; `/pages/about` is still served by the app in that case
+
+### Fixed
+- Text and JSON files in the root `/.well-known/` (`security.txt`, `mta-sts.txt`, `assetlinks.json` and the like) are served. The rules that block `.txt` and `.json` files refused them, although the directory itself was already exempt
+- `robots.txt` and `.well-known/` kept in `public/` are served again: the rule that serves files from `public/` rewrites to `/public/...`, where the text-file and dotfile blocks rejected them. Both exemptions now cover the `public/` targets; other dotfiles and text files there stay blocked
+- A redirect can no longer be saved for `/public` or anything under it, and the generated `.htaccess` lets Apache fetch the not-found page before any redirect rule applies, so a stored redirect cannot capture the error document
+- The generated `.htaccess` blocks the site's `views/` directory and `.erb` files. A site with its own templates in the document root had their source readable over HTTP
+- A redirect for `/sitemap.xml` that was moved and saved again in the same transaction no longer leaves the sitemap unbuilt: every short path the redirect had is remembered until the change is reported
+- A redirect stored as `/sitemap.xml/` (a row saved before trailing slashes were normalized) is now recognised when it is deleted or moved, so the sitemap is built again
+
+### Upgrading
+Regenerate `.htaccess` and run `rake v7cms:build`. Until the build has run Apache answers unknown URLs with its own plain 404. A site that keeps `public/` in git should ignore `public/404.built` (the generated `.gitignore` now lists it). Add redirects for any child-page short URLs you still want.
+
 ## [0.4.4] - 2026-12-23
 
 ### Added

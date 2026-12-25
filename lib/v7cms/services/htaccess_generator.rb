@@ -5,6 +5,13 @@ module V7CMS
     # Template is in the gem's templates directory (no leading dot so it's included in gem)
     TEMPLATE_PATH = File.expand_path('../templates/htaccess.template', __dir__).freeze
     PLACEHOLDER = '{{REDIRECTS}}'.freeze
+    PREFIXES_PLACEHOLDER = '{{APP_PREFIXES}}'.freeze
+
+    # The first path segments Apache sends to the app. Every other path that is
+    # not a file or directory is answered 404 by Apache itself, with the
+    # pre-built 404 page. A spec checks that every app route is covered here or
+    # listed as served another way.
+    APP_PREFIXES = %w[api auth forms upload health feed posts pages].freeze
 
     def self.generate
       new.generate
@@ -18,7 +25,7 @@ module V7CMS
     def generate
       template = File.read(TEMPLATE_PATH)
       redirects_block = build_redirects_block
-      output = template.gsub(PLACEHOLDER, redirects_block)
+      output = template.gsub(PREFIXES_PLACEHOLDER) { APP_PREFIXES.join('|') }.gsub(PLACEHOLDER) { redirects_block }
       File.write(output_path, output)
       Logger.new(STDOUT).info("HtaccessGenerator: .htaccess regenerated with #{V7CMS::Redirect.count} redirects")
       true

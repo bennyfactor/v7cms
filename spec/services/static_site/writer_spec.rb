@@ -117,6 +117,36 @@ RSpec.describe V7CMS::StaticSite::Writer do
       end
     end
 
+    it 'writes and deletes 404.built at the root' do
+      described_class.write('404.built', 'missing')
+
+      expect(File.read(File.join(root, '404.built'))).to eq('missing')
+      described_class.delete('404.built')
+      expect(File.exist?(File.join(root, '404.built'))).to be(false)
+      expect(Dir.exist?(root)).to be(true)
+    end
+
+    it 'refuses a traversal path that resolves to 404.built, and near-miss names' do
+      %w[posts/../404.built pages/x/../../404.built ./404.built feed/../404.built].each do |path|
+        expect { described_class.write(path, 'x') }.to raise_error(described_class::UnsafePath), "expected write(#{path}) refused"
+        expect { described_class.delete(path) }.to raise_error(described_class::UnsafePath), "expected delete(#{path}) refused"
+      end
+      %w[404 404.htm 404.html 404.built/x 404.built.tmp feed/404.built].each do |path|
+        expect { described_class.write(path, 'x') }.to raise_error(described_class::UnsafePath), "expected write(#{path}) refused"
+      end
+    end
+
+    it 'refuses 404.built when it is a symlink' do
+      victim_dir = Dir.mktmpdir('v7cms_victim')
+      File.write(File.join(victim_dir, 'victim'), 'original')
+      File.symlink(File.join(victim_dir, 'victim'), File.join(root, '404.built'))
+
+      expect { described_class.write('404.built', 'new') }.to raise_error(described_class::UnsafePath)
+      expect(File.read(File.join(victim_dir, 'victim'))).to eq('original')
+    ensure
+      FileUtils.rm_rf(victim_dir)
+    end
+
     it 'writes the sitemap.built and the two feed files, creating feed/ as needed' do
       described_class.write('sitemap.built', 'map')
       described_class.write('feed/rss.built', 'rss')

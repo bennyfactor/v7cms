@@ -4,12 +4,21 @@ Options -Indexes +FollowSymLinks
 # Enable RewriteEngine for FastCGI routing
 RewriteEngine On
 
+# The pre-built not-found page. Until the site has been built Apache falls
+# back to its own plain 404.
+ErrorDocument 404 /public/404.built
+
 # ============================================================================
 # ALLOW OAuth routes before security rules
 # ============================================================================
 # Allow all /auth/ paths to pass through to the application
 RewriteCond %{REQUEST_URI} ^/index\.fcgi/auth/
 RewriteRule .* - [L]
+
+# The pre-built not-found page is fetched by Apache itself when it answers
+# 404. Stop here so no redirect or other rule applies to it, and so a site
+# that has not been built yet gets Apache's own plain 404 without a loop.
+RewriteRule ^public/404\.built$ - [L]
 
 # ============================================================================
 # SECURITY: Block access to sensitive files and directories
@@ -18,20 +27,25 @@ RewriteRule .* - [L]
 
 # Block ALL dotfiles and dot-directories (.env, .git, .gitignore, .htaccess, etc.)
 # This is the primary defense against config/secret leaks.
-# The root /.well-known/ is exempt: ACME (Let's Encrypt) challenges and other
-# RFC 8615 files live there. Nested dot-directories stay blocked.
-RedirectMatch 404 ^(?!/\.well-known/).*/\.
+# The root /.well-known/ is exempt, and so is public/.well-known/, the internal
+# target the rewrite rule for files kept in public/ serves it from. ACME
+# (Let's Encrypt) challenges and other RFC 8615 files live there. Only the
+# .well-known segment itself is exempt: a dotfile or dot-directory inside it,
+# and a .well-known anywhere else, stay blocked.
+RedirectMatch 404 ^(?!/(public/)?\.well-known(/[^./][^/]*)*/?$).*/\.
 
 # Block access to any potential secrets/credential files by name pattern
 # This matches files like secrets.txt, credentials.json but NOT /auth/ paths
 RedirectMatch 404 /(secret|credential|password|token|key)s?\.(txt|json|yml|yaml|xml|ini|conf)$
 
-# Block Ruby source files - return 404 for .rb, .ru, .rake files
-RedirectMatch 404 \.(rb|ru|rake)$
+# Block Ruby source files and templates - return 404 for .rb, .ru, .rake, .erb files
+RedirectMatch 404 \.(rb|ru|rake|erb)$
 
 # Block configuration files - YAML, JSON, INI, CONF
 # (The feeds are served by the app, or from pre-built .built files, so no exemption is needed)
-RedirectMatch 404 \.(yml|yaml|json|ini|conf|config)$
+# The root /.well-known/ may hold JSON (assetlinks.json, host-meta.json), so
+# .json there is exempt, also at its internal public/ target.
+RedirectMatch 404 ^(?!/(public/)?\.well-known/.*\.json$).*\.(yml|yaml|json|ini|conf|config)$
 # Block XML files in subdirectories or with specific names (the feeds and sitemap are built as .built files, so they are not affected)
 RedirectMatch 404 /.+/.+\.xml$
 RedirectMatch 404 ^/(config|database|settings|credentials|secret).*\.xml$
@@ -46,8 +60,9 @@ RedirectMatch 404 (\.(bak|backup|swp|swo|orig|tmp|old|save)|~)$
 RedirectMatch 404 \.(log|logs)$
 
 # Block common non-compiled source files. Exempt: /robots.txt (crawlers must
-# read it) and the root /.well-known/ (e.g. security.txt).
-RedirectMatch 404 ^(?!/robots\.txt$|/\.well-known/).*\.(md|markdown|txt|rst)$
+# read it) and the root /.well-known/ (e.g. security.txt), each also at its
+# internal public/ target.
+RedirectMatch 404 ^(?!/(public/)?robots\.txt$|/(public/)?\.well-known/).*\.(md|markdown|txt|rst)$
 
 # Block lock files
 RedirectMatch 404 \.(lock)$
@@ -56,7 +71,7 @@ RedirectMatch 404 \.(lock)$
 RedirectMatch 404 /(?i)(gemfile|rakefile|dockerfile|docker-compose|readme|license|changelog|makefile)
 
 # Block entire sensitive directories (db/, spec/, config/, app/, lib/, test/, bin/)
-RedirectMatch 404 ^/(db|spec|config|app|lib|test|bin|tmp|log|vendor)/
+RedirectMatch 404 ^/(db|spec|config|app|lib|test|bin|tmp|log|vendor|views)/
 
 # Block editor/IDE files
 RedirectMatch 404 \.(sublime-project|sublime-workspace|code-workspace|iml|idea)$
@@ -80,7 +95,7 @@ RedirectMatch 404 \.(sublime-project|sublime-workspace|code-workspace|iml|idea)$
 </FilesMatch>
 
 # Protect Ruby source files (double protection)
-<FilesMatch "\.(rb|ru|rake)$">
+<FilesMatch "\.(rb|ru|rake|erb)$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -119,6 +134,14 @@ RedirectMatch 404 \.(sublime-project|sublime-workspace|code-workspace|iml|idea)$
         Deny from all
     </IfModule>
 </FilesMatch>
+
+# The deny blocks above see only a file's name. Text and JSON files in the
+# root /.well-known/ are meant to be read (security.txt from RFC 9116,
+# mta-sts.txt, assetlinks.json and others in the IANA registry), so they are
+# allowed again by path, also at the internal public/ target.
+<If "%{REQUEST_URI} =~ m#^/(public/)?\.well-known/.+\.(txt|json)$#">
+    Require all granted
+</If>
 
 # Protect backup files (double protection)
 <FilesMatch "(\.(bak|backup|swp|swo|orig|tmp|old|save|log)|~)$">
@@ -174,6 +197,13 @@ Header set Cache-Control "no-cache" env=REDIRECT_static_xml
 </Files>
 <Files "sitemap.built">
     ForceType "application/xml; charset=utf-8"
+</Files>
+
+# The built not-found page is HTML, revalidated like built HTML. It ends in
+# .built so that it never takes the place of a public/404.html the site keeps.
+<Files "404.built">
+    ForceType "text/html; charset=utf-8"
+    Header set Cache-Control "no-cache"
 </Files>
 
 # No-cache headers for dynamic content served through FastCGI.
@@ -233,8 +263,8 @@ RequestHeader unset X-Forwarded-Host
 
 # Serve static assets from public/ subdirectories
 # DocumentRoot is the repo root, not public/, so Apache can't find these
-# without explicit rewrites. Without these rules, requests fall through to
-# FCGI/Rack causing 1s+ TTFB instead of direct Apache serving at <50ms.
+# without explicit rewrites. Without these rules they would end in the 404
+# rule at the bottom of this file.
 RewriteRule ^admin/?$ /public/admin/index.html [L]
 RewriteRule ^admin/(.*)$ /public/admin/$1 [L]
 RewriteRule ^js/(.*)$ /public/js/$1 [L]
@@ -284,10 +314,22 @@ RewriteRule ^([a-z0-9-]+(/[a-z0-9-]+)*)/?$ /public/pages/$1/index.html [L]
 # (DirectoryIndex would serve index.fcgi without setting it)
 RewriteRule ^$ /index.fcgi/ [QSA,E=is_fcgi_request:1,L]
 
-# Don't rewrite requests for existing files (CSS, JS, HTML, images, etc.)
+# Send a request to the app only for paths it serves. Each built file is
+# served by a rule above; a real file or directory is served by Apache.
+RewriteCond %{REQUEST_URI} ^/({{APP_PREFIXES}})(/|$) [OR]
+RewriteCond %{REQUEST_URI} ^/api-docs\.html$
 RewriteCond %{REQUEST_FILENAME} !-f
-# Don't rewrite requests for existing directories
 RewriteCond %{REQUEST_FILENAME} !-d
-# Route everything else through index.fcgi (including /feed/rss, /feed/atom and /sitemap.xml
-# when no pre-built file exists)
 RewriteRule ^(.*)$ /index.fcgi/$1 [QSA,E=is_fcgi_request:1,L]
+
+# Any other file the site keeps in public/ (a favicon, images) is served from
+# there.
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{DOCUMENT_ROOT}/public/$1 -f
+RewriteRule ^(.+)$ /public/$1 [L]
+
+# Anything else that is not a real file or directory does not exist. Apache
+# answers 404 with the pre-built page, without starting the app.
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ - [R=404,L]

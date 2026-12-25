@@ -49,8 +49,10 @@ module V7CMS
       # built file for that path (the sitemap is the one case) is removed, and
       # it has to be built again once the redirect is deleted or moved away.
       def redirect_paths(redirect)
-        paths = [redirect.short_path, *redirect.previous_changes['short_path']]
-        paths.compact.uniq.select { |path| Manifest.file_for(path) }
+        paths = [redirect.short_path, *redirect.static_stale_short_paths, *redirect.previous_changes['short_path']]
+        # A row saved before trailing slashes were normalized may end in "/";
+        # the app and the Apache rule treat it as the path without the slash.
+        paths.compact.map { |path| path.sub(%r{/+\z}, '') }.uniq.select { |path| Manifest.file_for(path) }
       end
 
       # The home page and every published page that uses a layout template.

@@ -37,10 +37,85 @@ RSpec.describe 'Pages API', type: :request do
       expect(last_response.body).to include('Services')
     end
 
-    it 'resolves unique leaf slug without full path' do
-      get '/pages/web-dev'
+    describe 'an old /pages/<slug> link to a child page' do
+      it 'answers 301 to the full path when exactly one published page has that slug' do
+        get '/pages/web-dev'
+
+        expect(last_response.status).to eq(301)
+        expect(last_response.headers['Location']).to end_with('/pages/services/web-dev')
+      end
+
+      it 'tolerates a trailing slash' do
+        get '/pages/web-dev/'
+
+        expect(last_response.status).to eq(301)
+        expect(last_response.headers['Location']).to end_with('/pages/services/web-dev')
+      end
+
+      it 'is a 404 when two published pages have that slug' do
+        # Slugs are unique in the schema, so the ambiguity is simulated: the
+        # lookup finds two published pages for the one slug.
+        twin = Page.create!(title: 'Web Dev Twin', slug: 'web-dev-twin', parent: @parent)
+        twin.publish!
+        allow(Page).to receive(:published).and_wrap_original do |original|
+          relation = original.call
+          allow(relation).to receive(:where).and_call_original
+          allow(relation).to receive(:where).with(slug: 'web-dev').and_return(Page.where(id: [@child.id, twin.id]))
+          relation
+        end
+
+        get '/pages/web-dev'
+
+        expect(last_response.status).to eq(404)
+      end
+
+      it 'is a 404 when the only page with that slug is unpublished' do
+        Page.create!(title: 'Hidden', slug: 'hidden', parent: @parent)
+
+        get '/pages/hidden'
+
+        expect(last_response.status).to eq(404)
+      end
+
+      it 'does not redirect a multi-segment path that matches no page exactly' do
+        get '/pages/other/web-dev'
+
+        expect(last_response.status).to eq(404)
+      end
+
+      it 'builds nothing at the short URL and leaves the sitemap alone' do
+        Setting.instance.update!(site_url: 'https://example.com')
+        V7CMS::StaticSite.build_all
+
+        root = V7CMS::StaticSite.root
+        expect(File.exist?(File.join(root, 'pages', 'web-dev'))).to be(false)
+        expect(File.exist?(File.join(root, 'pages', 'services', 'web-dev', 'index.html'))).to be(true)
+        sitemap = File.read(File.join(root, 'sitemap.built'))
+        expect(sitemap).to include('/pages/services/web-dev<')
+        expect(sitemap).not_to include('/pages/web-dev<')
+      end
+    end
+
+    it 'does not resolve a child page by its slug alone at a vanity URL' do
+      get '/web-dev'
+      expect(last_response.status).to eq(404)
+    end
+
+    it 'resolves a child page at its full path under /pages' do
+      get '/pages/services/web-dev'
       expect(last_response).to be_ok
-      expect(last_response.body).to include('Web Dev')
+    end
+
+    it 'resolves a child page at its full path as a vanity URL' do
+      get '/services/web-dev'
+      expect(last_response).to be_ok
+    end
+
+    it 'sends a short URL to the full path when a redirect exists' do
+      Redirect.create!(short_path: '/web-dev', target_path: '/services/web-dev')
+      get '/web-dev'
+      expect(last_response.status).to eq(301)
+      expect(last_response.headers['Location']).to end_with('/services/web-dev')
     end
 
     it 'tolerates a trailing slash on hierarchical page paths' do

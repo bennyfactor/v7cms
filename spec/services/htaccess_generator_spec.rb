@@ -193,6 +193,148 @@ RSpec.describe HtaccessGenerator do
       end
     end
 
+    describe 'routing to the app and the pre-built 404' do
+      let(:generated) do
+        HtaccessGenerator.generate
+        File.read(output_path)
+      end
+
+      def lines = generated.lines.map(&:chomp)
+
+      def app_block
+        ['# Send a request to the app only for paths it serves. Each built file is',
+         '# served by a rule above; a real file or directory is served by Apache.',
+         'RewriteCond %{REQUEST_URI} ^/(api|auth|forms|upload|health|feed|posts|pages)(/|$) [OR]',
+         'RewriteCond %{REQUEST_URI} ^/api-docs\.html$',
+         'RewriteCond %{REQUEST_FILENAME} !-f',
+         'RewriteCond %{REQUEST_FILENAME} !-d',
+         'RewriteRule ^(.*)$ /index.fcgi/$1 [QSA,E=is_fcgi_request:1,L]',]
+      end
+
+      def not_found_block
+        ['# Anything else that is not a real file or directory does not exist. Apache',
+         '# answers 404 with the pre-built page, without starting the app.',
+         'RewriteCond %{REQUEST_FILENAME} !-f',
+         'RewriteCond %{REQUEST_FILENAME} !-d',
+         'RewriteRule ^ - [R=404,L]',]
+      end
+
+      def public_files_block
+        ['# Any other file the site keeps in public/ (a favicon, images) is served from',
+         '# there.',
+         'RewriteCond %{REQUEST_FILENAME} !-f',
+         'RewriteCond %{DOCUMENT_ROOT}/public/$1 -f',
+         'RewriteRule ^(.+)$ /public/$1 [L]',]
+      end
+
+      it 'blocks template source: the views directory and .erb files' do
+        expect(lines).to include('RedirectMatch 404 ^/(db|spec|config|app|lib|test|bin|tmp|log|vendor|views)/')
+        expect(lines).to include('RedirectMatch 404 \.(rb|ru|rake|erb)$')
+        expect(lines).to include('<FilesMatch "\.(rb|ru|rake|erb)$">')
+      end
+
+      it 'keeps the list of app prefixes in one constant' do
+        expect(HtaccessGenerator::APP_PREFIXES).to eq(%w[api auth forms upload health feed posts pages])
+        expect(HtaccessGenerator::APP_PREFIXES).to be_frozen
+      end
+
+      it 'leaves a placeholder in the template, never a copy of the list' do
+        expect(template).to include('{{APP_PREFIXES}}')
+        expect(template).not_to include('api|auth|forms|upload|health|feed|posts|pages')
+      end
+
+      it 'substitutes the list into the generated file' do
+        expect(generated).not_to include('{{APP_PREFIXES}}')
+        expect(generated).to include("^/(#{HtaccessGenerator::APP_PREFIXES.join('|')})(/|$) [OR]")
+      end
+
+      it 'ends with the app block and then the not-found block, after the vanity rule' do
+        vanity = lines.index('RewriteRule ^([a-z0-9-]+(/[a-z0-9-]+)*)/?$ /public/pages/$1/index.html [L]')
+        app = lines.index(app_block.first)
+
+        expect(app).to be > vanity
+        expect(lines[lines.size - not_found_block.size, not_found_block.size]).to eq(not_found_block)
+        expect(lines.index('RewriteRule ^$ /index.fcgi/ [QSA,E=is_fcgi_request:1,L]')).to be < app
+      end
+
+      it 'serves other files kept in public/ right after the app block' do
+        public_files = lines.index(public_files_block.first)
+
+        expect(public_files).to eq(lines.index(app_block.first) + app_block.size + 1)
+        expect(lines[public_files, public_files_block.size]).to eq(public_files_block)
+      end
+
+      it 'guards the error document once, after the OAuth pass-through and before the redirects' do
+        guard = 'RewriteRule ^public/404\.built$ - [L]'
+        source = template.lines.map(&:chomp)
+
+        expect(source.count(guard)).to eq(1)
+        expect(source.index(guard)).to be > source.index('RewriteRule .* - [L]')
+        expect(source.index(guard)).to be < source.index('{{REDIRECTS}}')
+        expect(source.index(guard)).to be < source.index('RewriteRule ^admin/?$ /public/admin/index.html [L]')
+      end
+
+      it 'no longer sends every other path to the app' do
+        expect(generated.scan('RewriteRule ^(.*)$ /index.fcgi/$1').size).to eq(1)
+        expect(generated).not_to include('Route everything else through index.fcgi')
+        last_rewrite = lines.grep(/\ARewriteRule/).last
+        expect(last_rewrite).to eq('RewriteRule ^ - [R=404,L]')
+      end
+
+      it 'serves the pre-built 404 page as the error document' do
+        expect(lines).to include('ErrorDocument 404 /public/404.built')
+        expect(lines.index('ErrorDocument 404 /public/404.built')).to be > lines.index('RewriteEngine On')
+      end
+
+      it 'leaves the vanity rule exclusions as they were' do
+        expect(generated).to include('RewriteCond %{REQUEST_URI} !^/(api|auth|admin|feed|health|posts|pages|forms|upload|js|css|patterns|public)(/|$)')
+      end
+    end
+
+    describe 'route coverage' do
+      # First path segments the app routes that are not in APP_PREFIXES, with
+      # the reason each is safe. A route outside both lists would be answered
+      # 404 by Apache without ever reaching the app.
+      let(:exempt_first_segments) do
+        {
+          '' => 'the root path: its own rule sends it to the app',
+          'admin' => 'served from public/admin/ by a rewrite rule',
+          'js' => 'served as files from public/js/ by a rewrite rule',
+          'api-docs.html' => 'has its own condition in the app block',
+          'sitemap.xml' => 'served from the built sitemap; the .xml rules block it otherwise (unchanged)',
+          'api-spec.json' => 'blocked by the .json rule (unchanged); /api/spec is the reachable form',
+          '404.html' => 'the route the builder renders the not-found page from; Apache serves 404.built',
+          '*' => 'the vanity page catch-all: pages are served from built files',
+          'test' => 'not an app route: other specs register /test/... routes on the app class',
+        }
+      end
+
+      def first_segment(pattern)
+        # Sinatra patterns are Mustermann objects; their string form is the route.
+        path = pattern.to_s
+        path.split('/', 2).last.to_s.split('/').first.to_s
+      end
+
+      it 'sends every route to the app, or lists why it does not' do
+        verbs = V7CMS::Application.routes
+        offenders = verbs.flat_map do |verb, routes|
+          routes.filter_map do |pattern, *|
+            segment = first_segment(pattern)
+            next if HtaccessGenerator::APP_PREFIXES.include?(segment) || exempt_first_segments.key?(segment)
+
+            "#{verb} #{pattern}"
+          end
+        end
+
+        expect(offenders).to be_empty, <<~MESSAGE
+          These routes begin with a path segment that Apache would answer with 404 without starting the app:
+            #{offenders.uniq.join("\n  ")}
+          Add the first segment to HtaccessGenerator::APP_PREFIXES (and so to the app block in htaccess.template),
+          or to exempt_first_segments in this spec with the reason Apache serves it another way.
+        MESSAGE
+      end
+    end
+
     it 'sets long cache for static asset file types' do
       expect(template).to match(/FilesMatch.*js\|css\|wasm/)
       expect(template).to include('max-age=2592000')
@@ -203,6 +345,13 @@ RSpec.describe HtaccessGenerator do
 
       expect(block).to include('Header set Cache-Control "no-cache"')
       expect(block).not_to include('max-age')
+    end
+
+    it 'sends the built not-found page as UTF-8 HTML that browsers revalidate' do
+      block = template[%r{<Files "404\.built">.*?</Files>}m]
+
+      expect(block).to include('ForceType "text/html; charset=utf-8"')
+      expect(block).to include('Header set Cache-Control "no-cache"')
     end
 
     it 'keeps the one hour cache for theme.css' do
@@ -250,6 +399,26 @@ RSpec.describe HtaccessGenerator do
         expect(blocked?('/.git/HEAD')).to be true
       end
 
+      it 'lets robots.txt and .well-known through at their internal public/ targets' do
+        allowed = %w[/public/robots.txt /public/.well-known/acme-challenge/abc123 /public/.well-known/security.txt]
+
+        expect(allowed.select { |path| blocked?(path) }).to be_empty
+      end
+
+      it 'still blocks other dotfiles and text files under public/' do
+        denied = %w[/public/notes.txt /public/docs/robots.txt /public/.env /public/.git/HEAD
+                    /public/uploads/.well-known/x /public/sub/.well-known/x]
+
+        expect(denied.reject { |path| blocked?(path) }).to be_empty
+      end
+
+      it 'blocks dotfiles and dot-directories nested inside .well-known' do
+        denied = %w[/.well-known/.env /.well-known/acme-challenge/.git/HEAD
+                    /public/.well-known/.env /public/.well-known/x/.hidden/y]
+
+        expect(denied.reject { |path| blocked?(path) }).to be_empty
+      end
+
       it 'exempts the robots.txt basename from the FilesMatch text-file deny block' do
         # FilesMatch is evaluated against the basename only
         pattern = template[/<FilesMatch "([^"]*txt[^"]*)">\s*<IfModule mod_authz_core\.c>\s*Require all denied/, 1]
@@ -258,6 +427,38 @@ RSpec.describe HtaccessGenerator do
         expect(deny.match?('robots.txt')).to be false
         expect(deny.match?('notes.txt')).to be true
         expect(deny.match?('README.md')).to be true
+      end
+
+      describe 'text and JSON files in the root .well-known directory' do
+        def allow
+          Regexp.new(template[%r{<If "%\{REQUEST_URI\} =~ m#([^#]+)#">\s*Require all granted\s*</If>}, 1])
+        end
+
+        def json_block
+          Regexp.new(template[/^RedirectMatch 404 (\S*yml\|yaml\|json\S*)$/, 1])
+        end
+
+        it 'allows them again by path, also at the internal public/ target' do
+          %w[/.well-known/security.txt /.well-known/mta-sts.txt /.well-known/assetlinks.json
+             /public/.well-known/security.txt /.well-known/sub/x.json].each do |path|
+            expect(allow.match?(path)).to be(true), path
+          end
+        end
+
+        it 'does not allow the same file types anywhere else, or other types there' do
+          %w[/notes.txt /data.json /docs/.well-known/security.txt /public/notes.txt
+             /.well-known/notes.md /.well-known/conf.yml /.well-known/change-password].each do |path|
+            expect(allow.match?(path)).to be(false), path
+          end
+        end
+
+        it 'exempts .json there from the configuration-file block and nothing else' do
+          expect(json_block.match?('/.well-known/assetlinks.json')).to be false
+          expect(json_block.match?('/public/.well-known/gpc.json')).to be false
+          expect(json_block.match?('/data.json')).to be true
+          expect(json_block.match?('/.well-known/conf.yml')).to be true
+          expect(json_block.match?('/x/.well-known/a.json')).to be true
+        end
       end
     end
 

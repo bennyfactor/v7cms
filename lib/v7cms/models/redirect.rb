@@ -12,9 +12,30 @@ module V7CMS
     after_save :regenerate_htaccess
     after_destroy :regenerate_htaccess
 
+    after_save :remember_previous_short_path
+
     RESERVED_PATHS = %w[/ /admin /api /auth /feed /posts /pages].freeze
 
+    # Every short path this redirect had before a save since the last reported
+    # commit. previous_changes only describes the last save, so a redirect moved
+    # and saved again in one transaction would otherwise lose its first path.
+    # Not cleared on rollback, for the reason given on Post#static_stale_slugs:
+    # a build is idempotent, so a leftover path costs only a redundant build.
+    def static_stale_short_paths
+      (@static_stale_short_paths || []).uniq
+    end
+
+    # Called by StaticSiteTracked once the commit has been reported.
+    def after_static_change_reported
+      @static_stale_short_paths = nil
+    end
+
     private
+
+    def remember_previous_short_path
+      previous = short_path_before_last_save
+      (@static_stale_short_paths ||= []) << previous if previous
+    end
 
     def normalize_paths
       # One canonical form: leading slash, no trailing slash ("/foo" and
@@ -43,6 +64,10 @@ module V7CMS
         []
       end
       reserved_paths = RESERVED_PATHS if reserved_paths.empty?
+
+      # /public is always reserved: the generated .htaccess rewrites to it
+      # internally, so a redirect there can never be right.
+      reserved_paths |= ['/public']
 
       errors.add(:short_path, "conflicts with reserved path") if reserved_paths.any? { |r| short_path == r || short_path.start_with?("#{r}/") }
     end
