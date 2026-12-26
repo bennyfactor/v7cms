@@ -376,6 +376,76 @@ RSpec.describe 'Assets API', type: :request do
         expect(last_response).to be_ok
       end
     end
+
+    context 'with a real image and a remake in progress' do
+      let(:upload_dir) { Dir.mktmpdir('v7cms_test_delete_race') }
+
+      before do
+        skip 'ImageMagick not available' unless V7CMS::ImageVariants.available?
+        allow(V7CMS::Asset).to receive(:storage_adapter).and_return(V7CMS::Storage::LocalAdapter.new(base_path: upload_dir))
+        login_as(admin_user)
+      end
+
+      after { FileUtils.rm_rf(upload_dir) }
+
+      def store_image(key)
+        path = File.join(upload_dir, key)
+        FileUtils.mkdir_p(File.dirname(path))
+        MiniMagick::Tool::Convert.new do |c|
+          c.size '1600x400'
+          c << 'gradient:red-blue'
+          c << path
+        end
+        V7CMS::ImageVariants.generate(key, content_type: 'image/jpeg')
+      end
+
+      # True concurrency cannot be made deterministic, so the two orders are
+      # tested separately. First: the delete arrives while the remake holds the
+      # lock and is converting. The lock is per thread re-entrant, so the route
+      # runs inside the remake's conversion step and the remake then finds the
+      # original gone.
+      it 'leaves neither the original nor copies when the delete lands in the middle of a remake' do
+        asset = V7CMS::Asset.create!(asset_attributes.merge(content_type: 'image/jpeg', width: 1600, height: 400))
+        store_image(asset.storage_key)
+        allow(V7CMS::ImageVariants).to receive(:write_copy).and_wrap_original do |original, *args|
+          delete "/api/assets/#{asset.id}"
+          original.call(*args)
+        end
+
+        V7CMS::ImageVariants.remake_square(asset.storage_key, content_type: 'image/jpeg', focal: [0.0, 0.5])
+
+        expect(File.exist?(File.join(upload_dir, asset.storage_key))).to be(false)
+        expect(V7CMS::ImageVariants.existing(asset.storage_key)).to eq({})
+        expect(Dir.glob(File.join(upload_dir, '_sized/**/*')).select { |f| File.file?(f) && !f.include?('/.locks/') }).to eq([])
+      end
+
+      # Second order: the delete ran first, then the remake gets the lock.
+      it 'lets a remake that runs after the delete write nothing' do
+        asset = V7CMS::Asset.create!(asset_attributes.merge(content_type: 'image/jpeg', width: 1600, height: 400))
+        store_image(asset.storage_key)
+
+        delete "/api/assets/#{asset.id}"
+        V7CMS::ImageVariants.remake_square(asset.storage_key, content_type: 'image/jpeg', focal: [0.0, 0.5])
+
+        expect(V7CMS::ImageVariants.existing(asset.storage_key)).to eq({})
+      end
+
+      it 'takes the key lock around removing the original' do
+        asset = V7CMS::Asset.create!(asset_attributes.merge(content_type: 'image/jpeg', width: 1600, height: 400))
+        store_image(asset.storage_key)
+        held = nil
+        adapter = V7CMS::Asset.storage_adapter
+        allow(adapter).to receive(:delete).and_wrap_original do |original, *args|
+          File.open(V7CMS::ImageVariants.lock_path(asset.storage_key), File::RDWR | File::CREAT) do |f|
+            held = f.flock(File::LOCK_EX | File::LOCK_NB)
+          end
+          original.call(*args)
+        end
+
+        delete "/api/assets/#{asset.id}"
+        expect(held).to be(false)
+      end
+    end
   end
 
   describe 'POST /api/assets (multipart upload)' do
@@ -537,7 +607,7 @@ RSpec.describe 'Assets API', type: :request do
         delete "/api/assets/#{body['id']}"
         expect(last_response).to be_ok
         expect(File.exist?(copy)).to be(false)
-        expect(Dir.children(File.join(upload_dir, '_sized'))).to eq([])
+        expect(Dir.children(File.join(upload_dir, '_sized'))).to eq(['.locks'])
       end
     end
 

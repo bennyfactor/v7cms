@@ -5,6 +5,7 @@ require 'digest'
 require 'fileutils'
 require 'securerandom'
 require_relative 'image_variants/locking'
+require_relative 'image_variants/conversion'
 
 module V7CMS
   # Pre-made sized copies of uploaded raster images. Copies live only under
@@ -28,8 +29,13 @@ module V7CMS
     # upload route never serves it and the asset import never lists it.
     LOCK_DIR = '.locks'
 
+    # Raised inside a locked write when the original has gone, so nothing is
+    # published and the copies are cleared.
+    class OriginalGone < StandardError; end
+
     class << self
       include Locking
+      include Conversion
 
       def available?
         return @available if defined?(@available)
@@ -78,8 +84,15 @@ module V7CMS
       # decision is made from the file itself.
       # focal is [x, y] as fractions of the displayed width and height, or nil
       # for a centre crop; it only affects the square copy.
+      # Runs under the key's lock, like every writer, and the square is cropped
+      # for the point stored for the key when it is made; focal is used only
+      # when no asset row exists.
       def generate(storage_key, content_type:, force: false, focal: nil)
-        make_copies(storage_key, content_type, force: force, focal: focal, only: nil)[:present]
+        return [] unless copyable?(storage_key, content_type)
+
+        with_key_lock(storage_key) do
+          make_copies(storage_key, content_type, force: force, focal: focal, only: nil)[:present]
+        end
       end
 
       # Remakes just the square copy, cropped around the asset's focal point
@@ -92,10 +105,11 @@ module V7CMS
       # (the admin then falls back to the original, and saving the point again
       # makes the square). Returns the size names now present.
       def remake_square(storage_key, content_type:, focal: nil)
+        return [] unless copyable?(storage_key, content_type)
+
         square = SQUARE.keys.first
-        with_square_lock(storage_key) do
-          result = make_copies(storage_key, content_type, force: true, focal: stored_focal(storage_key, focal),
-                                                          only: SQUARE.keys)
+        with_key_lock(storage_key) do
+          result = make_copies(storage_key, content_type, force: true, focal: focal, only: SQUARE.keys)
           remove_copy(square, storage_key) unless result[:written].include?(square)
           existing(storage_key).keys
         end
@@ -109,12 +123,19 @@ module V7CMS
         end
       end
 
+      # Removes every copy for the key. The block, if given, runs first under
+      # the same lock (the asset route removes the original there), so a writer
+      # that was waiting finds the original gone and writes nothing. The lock
+      # file stays: see Locking.
       def delete(storage_key)
+        return yield if block_given? && !safe_key?(storage_key)
         return unless safe_key?(storage_key)
 
-        sizes.each { |size| remove_copy(size, storage_key) }
-        FileUtils.rm_f(lock_path(storage_key))
-        prune_empty_dirs(File.join(base_path, DIR, LOCK_DIR), File.join(base_path, DIR))
+        with_key_lock(storage_key) do
+          yield if block_given?
+          sizes.each { |size| remove_copy(size, storage_key) }
+        end
+        nil
       end
 
       # Removes temporary files an interrupted run left under _sized (names
@@ -168,6 +189,7 @@ module V7CMS
         prune_empty_dirs(File.dirname(path), File.join(base_path, DIR))
       end
 
+      # The focal point stored for the key right now, else the one given.
       def stored_focal(storage_key, given)
         record = V7CMS::Asset.focal_point_columns? && V7CMS::Asset.find_by(storage_key: storage_key)
         record ? record.focal : given
@@ -178,24 +200,46 @@ module V7CMS
       # rewrite that fails keeps the old file, so present alone cannot say what
       # this call did.
       def make_copies(storage_key, content_type, force:, focal:, only:)
-        result = { present: [], written: [], failed: [] }
+        return empty_result unless copyable?(storage_key, content_type)
+
         source = path_for(storage_key)
-        displayed = copyable?(storage_key, content_type) && File.file?(source) && dimensions(source)
-        return result unless displayed
+        return clear_copies(storage_key) unless File.file?(source)
 
-        wanted(*displayed).each do |size|
-          next if only && !only.include?(size)
+        displayed = dimensions(source)
+        return empty_result unless displayed
 
+        sizes = wanted(*displayed).select { |size| !only || only.include?(size) }
+        result = copy_sizes(sizes, storage_key, { source: source, displayed: displayed, content_type: content_type }, force, focal)
+        result.merge(present: existing(storage_key).keys)
+      rescue OriginalGone
+        clear_copies(storage_key)
+      rescue StandardError => e
+        warn "ImageVariants error for #{storage_key}: #{e.message}"
+        empty_result
+      end
+
+      def empty_result
+        { present: [], written: [], failed: [] }
+      end
+
+      def copy_sizes(sizes, storage_key, image, force, focal)
+        result = empty_result
+        sizes.each do |size|
           dest = path_for(key_for(size, storage_key))
           next if !force && File.file?(dest)
 
-          ok = make_copy(source, dest, size, focal, displayed: displayed, content_type: content_type)
+          # Read again at the moment of the crop: a point saved meanwhile wins.
+          point = SQUARE.key?(size) ? stored_focal(storage_key, focal) : nil
+          ok = make_copy(image[:source], dest, size, point, image.slice(:displayed, :content_type))
           (ok ? result[:written] : result[:failed]) << size
         end
-        result.merge(present: existing(storage_key).keys)
-      rescue StandardError => e
-        warn "ImageVariants error for #{storage_key}: #{e.message}"
-        { present: [], written: [], failed: [] }
+        result
+      end
+
+      # The original is gone: no copy may stay reachable.
+      def clear_copies(storage_key)
+        sizes.each { |size| remove_copy(size, storage_key) }
+        empty_result
       end
 
       def copyable?(storage_key, content_type)
@@ -207,7 +251,11 @@ module V7CMS
       def make_copy(source, dest, size, focal, image)
         write_copy(source, dest, size, focal, image)
         true
+      rescue OriginalGone
+        raise
       rescue StandardError => e
+        raise OriginalGone unless File.file?(source)
+
         warn "ImageVariants error for #{dest.delete_prefix(base_path)} (#{size}): #{e.message}"
         false
       end
@@ -220,73 +268,17 @@ module V7CMS
         return [:failed, 0] unless width && height
 
         asset.update_columns(width: width, height: height) if [asset.width, asset.height] != [width, height]
-        result = with_square_lock(asset.storage_key) { backfill_copies(asset, force) }
+        result = with_key_lock(asset.storage_key) do
+          make_copies(asset.storage_key, asset.content_type, force: force, focal: asset.focal, only: nil)
+        end
         failed = result[:failed].any? || result[:present].size < wanted(width, height).size
         [failed ? :failed : :made, result[:written].size]
-      end
-
-      # Read the point again under the lock: one saved meanwhile must win.
-      def backfill_copies(asset, force)
-        current = V7CMS::Asset.find_by(id: asset.id) || asset
-        make_copies(asset.storage_key, asset.content_type, force: force, focal: current.focal, only: nil)
       end
 
       def wanted(width, height)
         sizes = WIDTHS.select { |_, w| width > w }.keys
         sizes += SQUARE.select { |_, s| width >= s && height >= s }.keys
         sizes
-      end
-
-      def write_copy(source, dest, size, focal, image)
-        FileUtils.mkdir_p(File.dirname(dest))
-        tmp = File.join(File.dirname(dest), ".#{SecureRandom.hex(6)}.tmp#{File.extname(dest)}")
-        begin
-          # Everything but the ICC colour profile is removed, so wide-gamut
-          # photos keep their colours. One thread each keeps a busy server calm.
-          pipeline = ImageProcessing::MiniMagick.source(source).loader(loader: CODERS.fetch(image[:content_type].to_s))
-                                                .limits(thread: 1).auto_orient.append('+profile', '!icc,*')
-          pipeline = pipeline.saver(quality: QUALITY) if QUALITY_TYPES.include?(File.extname(dest).downcase)
-          pipeline = resize(pipeline, size, focal, image[:displayed])
-          pipeline.call(destination: tmp)
-          File.rename(tmp, dest)
-        ensure
-          FileUtils.rm_f(tmp)
-        end
-      end
-
-      def resize(pipeline, size, focal, displayed)
-        return pipeline.resize_to_limit(WIDTHS[size], nil) if WIDTHS.key?(size)
-
-        edge = SQUARE.fetch(size)
-        return pipeline.resize_to_fill(edge, edge, gravity: crop_gravity) unless focal
-
-        square_around(pipeline, edge, focal, displayed)
-      end
-
-      # The one place that decides which part of the image the square keeps
-      # when there is no focal point.
-      def crop_gravity
-        'Center'
-      end
-
-      # Scales so the short side is edge, then keeps the edge x edge window
-      # along the long axis centred on the focal coordinate, held inside the
-      # image. focal is relative to the displayed (auto-oriented) image.
-      def square_around(pipeline, edge, focal, size)
-        width, height = size
-        scale = edge.to_f / [width, height].min
-        scaled = [(width * scale).round, (height * scale).round].map { |n| [n, edge].max }
-        x, y = crop_offset(scaled, edge, focal)
-        # Resize to exactly the size the offset was worked out against ("!"),
-        # so a window clamped to the far edge cannot run past it.
-        pipeline.resize("#{scaled[0]}x#{scaled[1]}!").crop("#{edge}x#{edge}+#{x}+#{y}").repage('0x0')
-      end
-
-      # The window's top-left corner within the scaled image.
-      def crop_offset(scaled, edge, focal)
-        scaled.zip(focal).map do |extent, fraction|
-          ((fraction * extent) - (edge / 2.0)).round.clamp(0, [extent - edge, 0].max)
-        end
       end
 
       def safe_key?(storage_key)

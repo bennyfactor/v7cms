@@ -229,6 +229,61 @@ RSpec.describe V7CMS::ImageVariants do
       end
     end
 
+    describe 'comments and text properties' do
+      def make_commented(storage_key, content_type_ext)
+        path = File.join(base, storage_key)
+        FileUtils.mkdir_p(File.dirname(path))
+        MiniMagick::Tool::Convert.new do |c|
+          c.size '1000x1000'
+          c << 'gradient:red-blue'
+          c.set 'comment', 'secret comment'
+          c.set 'Author', 'secret author' if content_type_ext == 'png'
+          c << path
+        end
+        path
+      end
+
+      def comment_of(path)
+        MiniMagick::Tool::Identify.new do |i|
+          i.format '%c'
+          i << path
+        end.strip
+      end
+
+      def raw_text(path)
+        File.binread(path)
+      end
+
+      it 'removes a JPEG comment from every copy' do
+        path = make_commented(key, 'jpg')
+        expect(comment_of(path)).to eq('secret comment')
+
+        described_class.generate(key, content_type: 'image/jpeg')
+
+        %w[w480 sq320].each do |size|
+          copy = File.join(base, described_class.key_for(size, key))
+          expect(comment_of(copy)).to eq('')
+          expect(raw_text(copy)).not_to include('secret comment')
+        end
+      end
+
+      it 'removes PNG text chunks and the modification time from every copy' do
+        path = make_commented('2025/01/photo.png', 'png')
+        expect(raw_text(path)).to include('secret comment')
+
+        described_class.generate('2025/01/photo.png', content_type: 'image/png')
+
+        %w[w480 sq320].each do |size|
+          copy = File.join(base, described_class.key_for(size, '2025/01/photo.png'))
+          expect(comment_of(copy)).to eq('')
+          bytes = raw_text(copy)
+          expect(bytes).not_to include('secret comment')
+          expect(bytes).not_to include('secret author')
+          expect(bytes).not_to include('tEXt', 'zTXt', 'iTXt', 'tIME')
+        end
+      end
+    end
+
     describe 'colour profiles' do
       let(:profile) do
         ['/System/Library/ColorSync/Profiles/Display P3.icc', '/usr/share/color/icc/colord/DisplayP3.icc',
@@ -274,7 +329,7 @@ RSpec.describe V7CMS::ImageVariants do
     it 'leaves no temporary file behind' do
       make_image(key, '1600x900')
       described_class.generate(key, content_type: 'image/jpeg')
-      files = Dir.glob(File.join(base, '_sized', '**', '*'), File::FNM_DOTMATCH).select { |f| File.file?(f) }
+      files = Dir.glob(File.join(base, '_sized', '**', '*'), File::FNM_DOTMATCH).select { |f| File.file?(f) && !f.include?('/.locks/') }
       expect(files.map { |f| File.basename(f) }.uniq).to eq(['photo.jpg'])
       expect(files.size).to eq(4)
     end
@@ -353,7 +408,7 @@ RSpec.describe V7CMS::ImageVariants do
       expect(described_class.existing('2025/01/other.jpg').size).to eq(4)
 
       described_class.delete('2025/01/other.jpg')
-      expect(Dir.children(File.join(base, '_sized'))).to eq([])
+      expect(Dir.children(File.join(base, '_sized'))).to eq(['.locks'])
       expect(File.file?(File.join(base, key))).to be(true)
     end
   end
@@ -532,7 +587,7 @@ RSpec.describe V7CMS::ImageVariants do
       make_banded_image(wide, :wide)
       asset = asset_for(wide, focal_x: 1.0, focal_y: 0.5)
       described_class.generate(wide, content_type: 'image/png', focal: asset.focal)
-      allow(described_class).to receive(:with_square_lock).and_wrap_original do |original, *args, &block|
+      allow(described_class).to receive(:with_key_lock).and_wrap_original do |original, *args, &block|
         asset.update_columns(focal_x: 0.0, focal_y: 0.5) # another request saved a later point
         original.call(*args, &block)
       end
@@ -557,25 +612,114 @@ RSpec.describe V7CMS::ImageVariants do
       end
     end
 
-    it 'removes the lock file and its empty directory with the copies, and the sweep leaves lock files alone' do
+    it 'keeps the lock file when the copies are deleted, and the sweep leaves lock files alone' do
       make_banded_image(wide, :wide)
       described_class.remake_square(wide, content_type: 'image/png', focal: [0.5, 0.5])
       lock = described_class.lock_path(wide)
+      inode = File.stat(lock).ino
       File.utime(Time.now - 7200, Time.now - 7200, lock)
-      expect(File.file?(lock)).to be(true)
 
       expect(described_class.sweep_temp_files).to eq(0)
       expect(File.file?(lock)).to be(true)
 
       described_class.delete(wide)
-      expect(File.exist?(lock)).to be(false)
-      expect(Dir.children(File.join(base, '_sized'))).to eq([])
+      expect(File.stat(lock).ino).to eq(inode)
+      expect(Dir.children(File.join(base, '_sized'))).to eq(['.locks'])
+    end
+
+    it 'lets generate, remake_square and delete for one key run one after another in one process' do
+      make_banded_image(wide, :wide)
+      described_class.generate(wide, content_type: 'image/png')
+      described_class.remake_square(wide, content_type: 'image/png', focal: [0.0, 0.5])
+      described_class.delete(wide) { FileUtils.rm_f(File.join(base, wide)) }
+      expect(described_class.existing(wide)).to eq({})
+      expect(File.exist?(File.join(base, wide))).to be(false)
+    end
+
+    it 'does not deadlock when a locked block takes the same key again' do
+      make_banded_image(wide, :wide)
+      described_class.delete(wide) do
+        expect(described_class.generate(wide, content_type: 'image/png')).to include('sq320')
+      end
+      expect(described_class.existing(wide)).to eq({})
+    end
+
+    it 'takes the lock for generate, and for delete' do
+      make_banded_image(wide, :wide)
+      expect(described_class).to receive(:with_key_lock).with(wide).twice.and_call_original
+
+      described_class.generate(wide, content_type: 'image/png')
+      described_class.delete(wide)
+    end
+
+    it 'locks out a second process\'s writer for as long as delete holds the key, even after an earlier delete' do
+      make_banded_image(wide, :wide)
+      described_class.delete(wide)
+      attempt = nil
+      described_class.delete(wide) do
+        File.open(described_class.lock_path(wide), File::RDWR | File::CREAT) { |f| attempt = f.flock(File::LOCK_EX | File::LOCK_NB) }
+      end
+      expect(attempt).to be(false)
+    end
+
+    it 'writes nothing and clears the copies when the original is removed just before the copy is published' do
+      make_banded_image(wide, :wide)
+      described_class.generate(wide, content_type: 'image/png')
+      source = File.join(base, wide)
+      # rubocop:disable RSpec/AnyInstance
+      allow_any_instance_of(ImageProcessing::Pipeline).to receive(:call).and_wrap_original do |original, *args|
+        original.call(*args).tap { FileUtils.rm_f(source) } # the conversion finished, then the delete ran
+      end
+      # rubocop:enable RSpec/AnyInstance
+
+      described_class.remake_square(wide, content_type: 'image/png', focal: [0.0, 0.5])
+      expect(described_class.existing(wide)).to eq({})
+      expect(Dir.glob(File.join(base, '_sized/**/.*.tmp*'))).to eq([])
+    end
+
+    it 'clears the copies when the original is removed and the conversion then fails' do
+      make_banded_image(wide, :wide)
+      described_class.generate(wide, content_type: 'image/png')
+      allow(described_class).to receive(:write_copy).and_wrap_original do |original, source, *rest|
+        FileUtils.rm_f(source)
+        original.call(source, *rest)
+      end
+
+      expect { described_class.remake_square(wide, content_type: 'image/png', focal: [0.0, 0.5]) }.not_to output(/./).to_stderr
+      expect(described_class.existing(wide)).to eq({})
+    end
+
+    it 'makes no copies at all when a generate finds its original gone' do
+      make_banded_image(wide, :wide)
+      described_class.generate(wide, content_type: 'image/png')
+      FileUtils.rm_f(File.join(base, wide))
+
+      expect(described_class.generate(wide, content_type: 'image/png', force: true)).to eq([])
+      expect(described_class.existing(wide)).to eq({})
+    end
+
+    it 'crops an upload\'s square for a focal point stored while it was converting' do
+      make_banded_image(wide, :wide)
+      asset = asset_for(wide, focal_x: 1.0, focal_y: 0.5)
+      allow(described_class).to receive(:write_copy).and_wrap_original do |original, *args|
+        asset.update_columns(focal_x: 0.0, focal_y: 0.5) if args[2] == 'w1280' # saved while the width copies are made
+        original.call(*args)
+      end
+
+      described_class.generate(wide, content_type: 'image/png', focal: [1.0, 0.5])
+      expect(square_colour(wide, 0, 0)).to eq(:red)
+    end
+
+    it 'uses the argument only when there is no asset row' do
+      make_banded_image(wide, :wide)
+      described_class.generate(wide, content_type: 'image/png', focal: [1.0, 0.5])
+      expect(square_colour(wide, 0, 0)).to eq(:yellow)
     end
 
     it 'takes the same lock for each asset in a forced backfill' do
       make_banded_image(wide, :wide)
       asset_for(wide)
-      expect(described_class).to receive(:with_square_lock).with(wide).and_call_original
+      expect(described_class).to receive(:with_key_lock).with(wide).and_call_original
 
       described_class.backfill(force: true)
     end
@@ -583,7 +727,7 @@ RSpec.describe V7CMS::ImageVariants do
     it 'crops a forced backfill for the focal point stored when the lock is held' do
       make_banded_image(wide, :wide)
       asset = asset_for(wide, focal_x: 1.0, focal_y: 0.5)
-      allow(described_class).to receive(:with_square_lock).and_wrap_original do |original, *args, &block|
+      allow(described_class).to receive(:with_key_lock).and_wrap_original do |original, *args, &block|
         V7CMS::Asset.where(id: asset.id).update_all(focal_x: 0.0)
         original.call(*args, &block)
       end

@@ -1837,14 +1837,18 @@ module V7CMS
       asset = V7CMS::Asset.find_by(id: params[:id])
       halt 404, json({ error: 'Asset not found' }) unless asset
 
-      # Delete file from storage
+      # The original and the copies go together under the key's lock, so a
+      # remake or backfill that is converting finds the original gone and
+      # publishes nothing. Built pages refer to the width copies in their
+      # srcset. Once the copies are gone those URLs are broken, and a smaller
+      # image uploaded under the same name would leave them so, so every built
+      # page is rebuilt.
       adapter = V7CMS::Asset.storage_adapter
-      adapter.delete(asset.storage_key)
-      # Built pages refer to the width copies in their srcset. Once the copies
-      # are gone those URLs are broken, and a smaller image uploaded under the
-      # same name would leave them so, so every built page is rebuilt.
-      had_width_copies = V7CMS::ImageVariants.existing(asset.storage_key).keys.intersect?(V7CMS::ImageVariants::WIDTHS.keys)
-      V7CMS::ImageVariants.delete(asset.storage_key)
+      had_width_copies = false
+      V7CMS::ImageVariants.delete(asset.storage_key) do
+        had_width_copies = V7CMS::ImageVariants.existing(asset.storage_key).keys.intersect?(V7CMS::ImageVariants::WIDTHS.keys)
+        adapter.delete(asset.storage_key)
+      end
 
       # Delete database record
       asset.destroy!
