@@ -15,6 +15,8 @@ module V7CMS
     SQUARE = { 'sq320' => 320 }.freeze
     CONTENT_TYPES = %w[image/jpeg image/png image/webp].freeze
     QUALITY = 82
+    # Quality applies to lossy formats only; PNG output is left at its defaults.
+    QUALITY_TYPES = %w[.jpg .jpeg .webp].freeze
 
     class << self
       def available?
@@ -45,16 +47,30 @@ module V7CMS
         "/upload/#{key_for(size, storage_key)}"
       end
 
+      # The size an image is displayed at, as [width, height], or nil when it
+      # cannot be read. Every size decision and every stored width/height goes
+      # through here so a photo stored landscape with an EXIF rotation counts as
+      # portrait. FastImage (2.x) already reports JPEG sizes with width and
+      # height swapped for EXIF orientations 5 to 8, so it is not swapped again.
+      def dimensions(path)
+        size = FastImage.size(path)
+        size&.map(&:to_i)
+      rescue StandardError
+        nil
+      end
+
       # Makes every applicable copy that does not exist yet (all of them when
       # force) and returns the size names now present on disk. Returns [] when
       # ImageMagick is missing, the type is ineligible, or anything fails.
-      def generate(storage_key, content_type:, width: nil, height: nil, force: false)
+      # width and height are accepted for older callers but never trusted: the
+      # decision is made from the file itself.
+      def generate(storage_key, content_type:, force: false, **)
         return [] unless available? && eligible?(content_type) && safe_key?(storage_key)
 
         source = path_for(storage_key)
         return [] unless File.file?(source)
 
-        width, height = FastImage.size(source) if width.nil? || height.nil?
+        width, height = dimensions(source)
         return [] unless width && height
 
         wanted(width, height).each do |size|
@@ -112,19 +128,15 @@ module V7CMS
       def backfill_asset(asset, force)
         return [:skipped, 0] unless eligible?(asset.content_type)
 
+        width, height = dimensions(path_for(asset.storage_key))
+        return [:failed, 0] unless width && height
+
+        asset.update_columns(width: width, height: height) if [asset.width, asset.height] != [width, height]
         before = existing(asset.storage_key).size
-        present = generate(asset.storage_key, content_type: asset.content_type,
-                                              width: asset.width, height: asset.height, force: force)
-        return [:failed, 0] if present.size < wanted_for(asset).size
+        present = generate(asset.storage_key, content_type: asset.content_type, force: force)
+        return [:failed, 0] if present.size < wanted(width, height).size
 
         [:made, force ? present.size : present.size - before]
-      end
-
-      def wanted_for(asset)
-        width = asset.width
-        height = asset.height
-        width, height = FastImage.size(path_for(asset.storage_key)) unless width && height
-        width && height ? wanted(width, height) : []
       end
 
       def wanted(width, height)
@@ -138,7 +150,7 @@ module V7CMS
         tmp = File.join(File.dirname(dest), ".#{SecureRandom.hex(6)}.tmp#{File.extname(dest)}")
         begin
           pipeline = ImageProcessing::MiniMagick.source(source).auto_orient.strip
-          pipeline = pipeline.saver(quality: QUALITY)
+          pipeline = pipeline.saver(quality: QUALITY) if QUALITY_TYPES.include?(File.extname(dest).downcase)
           pipeline = resize(pipeline, size)
           pipeline.call(destination: tmp)
           File.rename(tmp, dest)

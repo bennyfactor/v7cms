@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'fileutils'
+require 'pathname'
 
 module V7CMS
   module Storage
@@ -13,8 +14,7 @@ module V7CMS
       end
 
       def store(file, key)
-        raise ArgumentError, "Reserved storage key: #{key}" if reserved_key?(key)
-
+        key = normalize_key(key)
         path = File.join(@base_path, key)
         FileUtils.mkdir_p(File.dirname(path))
 
@@ -78,9 +78,14 @@ module V7CMS
 
       private
 
-      # Sized copies and the old resize cache are not assets.
-      def reserved_key?(key)
-        key.to_s.start_with?("#{V7CMS::ImageVariants::DIR}/", '.cache/')
+      # Collapses . and .. segments, then refuses keys that leave the base path
+      # or land in the sized-copy or old cache directories (those are not assets).
+      def normalize_key(key)
+        clean = Pathname.new(key.to_s).cleanpath.to_s
+        raise ArgumentError, "Storage key escapes the base path: #{key}" if clean.start_with?('/', '../') || clean == '..' || clean == '.'
+        raise ArgumentError, "Reserved storage key: #{key}" if clean.start_with?("#{V7CMS::ImageVariants::DIR}/", '.cache/')
+
+        clean
       end
 
       def default_base_path

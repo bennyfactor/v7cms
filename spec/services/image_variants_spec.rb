@@ -5,6 +5,8 @@ require 'tmpdir'
 require 'fileutils'
 
 RSpec.describe V7CMS::ImageVariants do
+  include OrientedImage
+
   let(:base) { Dir.mktmpdir('v7cms_variants') }
   let(:key) { '2025/01/photo.jpg' }
 
@@ -23,6 +25,10 @@ RSpec.describe V7CMS::ImageVariants do
       c << path
     end
     path
+  end
+
+  def make_oriented_image(storage_key, size)
+    write_oriented_jpeg(File.join(base, storage_key), size)
   end
 
   def dims(size, storage_key)
@@ -83,6 +89,52 @@ RSpec.describe V7CMS::ImageVariants do
       expect(FastImage.type(File.join(base, described_class.key_for('sq320', png)))).to eq(:png)
     end
 
+    describe 'EXIF orientation' do
+      let(:oriented) { '2025/01/phone.jpg' }
+
+      it 'returns displayed dimensions for a file stored with orientation 6' do
+        path = make_oriented_image(oriented, '1600x900')
+        expect(described_class.dimensions(path)).to eq([900, 1600])
+        plain = make_image('2025/01/plain.jpg', '1600x900')
+        expect(described_class.dimensions(plain)).to eq([1600, 900])
+        expect(described_class.dimensions(File.join(base, 'missing.jpg'))).to be_nil
+      end
+
+      it 'decides copies from displayed dimensions, ignoring passed-in values' do
+        make_oriented_image(oriented, '1600x700')
+        # displayed 700x1600: only w480 and sq320 apply (the stored 1600 width would also give w960 and w1280)
+        made = described_class.generate(oriented, content_type: 'image/jpeg', width: 1600, height: 700)
+        expect(made).to contain_exactly('w480', 'sq320')
+        expect(dims('w480', oriented)).to eq([480, 1097])
+      end
+
+      it 'makes portrait copies' do
+        make_oriented_image(oriented, '1600x900')
+        described_class.generate(oriented, content_type: 'image/jpeg')
+        copy = File.join(base, described_class.key_for('w480', oriented))
+        width, height = FastImage.size(copy)
+        expect(height).to be > width
+        expect(FastImage.new(copy).orientation).to be_nil.or eq(1)
+      end
+    end
+
+    it 'passes the quality setting to JPEG output but not to PNG output' do
+      make_image(key, '1000x1000')
+      make_image('2025/01/shot.png', '1000x1000')
+      qualities = []
+      # rubocop:disable RSpec/AnyInstance
+      allow_any_instance_of(ImageProcessing::Builder).to receive(:saver).and_wrap_original do |original, *args, **opts|
+        qualities << opts[:quality]
+        original.call(*args, **opts)
+      end
+      # rubocop:enable RSpec/AnyInstance
+
+      described_class.generate('2025/01/shot.png', content_type: 'image/png')
+      expect(qualities).to be_empty
+      described_class.generate(key, content_type: 'image/jpeg')
+      expect(qualities.uniq).to eq([82])
+    end
+
     it 'ignores gif and svg' do
       make_image('2025/01/a.gif', '1600x900')
       expect(described_class.generate('2025/01/a.gif', content_type: 'image/gif')).to eq([])
@@ -112,9 +164,43 @@ RSpec.describe V7CMS::ImageVariants do
     it 'leaves no temporary file behind' do
       make_image(key, '1600x900')
       described_class.generate(key, content_type: 'image/jpeg')
-      files = Dir.glob(File.join(base, '_sized', '**', '*')).select { |f| File.file?(f) }
+      files = Dir.glob(File.join(base, '_sized', '**', '*'), File::FNM_DOTMATCH).select { |f| File.file?(f) }
       expect(files.map { |f| File.basename(f) }.uniq).to eq(['photo.jpg'])
       expect(files.size).to eq(4)
+    end
+
+    it 'creates each destination only by renaming a finished temporary file' do
+      make_image(key, '1600x900')
+      dest = File.join(base, described_class.key_for('w480', key))
+      renames = []
+      allow(File).to receive(:rename).and_wrap_original do |original, from, to|
+        renames << [from, to, File.exist?(to)]
+        expect(File.size(from)).to be > 0
+        original.call(from, to)
+      end
+
+      described_class.generate(key, content_type: 'image/jpeg')
+
+      expect(renames.map { |_, to, _| to }).to include(dest)
+      renames.each do |from, to, existed|
+        expect(existed).to be(false)
+        expect(File.basename(from)).to start_with('.')
+        expect(File.dirname(from)).to eq(File.dirname(to))
+      end
+    end
+
+    it 'never leaves the destination in a partial state when the write fails midway' do
+      make_image(key, '1600x900')
+      dest = File.join(base, described_class.key_for('w480', key))
+      # rubocop:disable RSpec/AnyInstance
+      allow_any_instance_of(ImageProcessing::Builder).to receive(:call) do |_builder, **opts|
+        File.binwrite(opts[:destination], 'partial')
+        expect(File.exist?(dest)).to be(false)
+        raise 'disk full'
+      end
+      # rubocop:enable RSpec/AnyInstance
+      expect { described_class.generate(key, content_type: 'image/jpeg') }.to output(/disk full/).to_stderr
+      expect(File.exist?(dest)).to be(false)
     end
 
     it 'cleans up its temporary file when processing fails' do
@@ -194,6 +280,15 @@ RSpec.describe V7CMS::ImageVariants do
 
       expect(described_class.backfill).to eq(looked_at: 3, made: 0, skipped: 1, failed: 0)
       expect(described_class.backfill(force: true)).to eq(looked_at: 3, made: 3, skipped: 1, failed: 0)
+    end
+
+    it 'corrects stale stored dimensions to the displayed ones' do
+      make_oriented_image('2025/01/phone.jpg', '1600x700')
+      asset = asset_for('2025/01/phone.jpg', 'image/jpeg', 1600, 700)
+
+      counts = described_class.backfill
+      expect(counts).to eq(looked_at: 1, made: 2, skipped: 0, failed: 0)
+      expect(asset.reload.slice(:width, :height).values).to eq([700, 1600])
     end
 
     it 'counts a missing file as a failure' do

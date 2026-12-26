@@ -158,6 +158,8 @@ RSpec.describe 'Assets API', type: :request do
     end
 
     context 'with a real image' do
+      include OrientedImage
+
       let(:image_path) { File.join(upload_dir, 'source.jpg') }
 
       before do
@@ -181,6 +183,17 @@ RSpec.describe 'Assets API', type: :request do
         expect(body['variants'].keys).to contain_exactly('w480', 'w960', 'w1280', 'sq320')
         expect(body['variants']['w480']).to eq("/upload/_sized/w480/#{body['url'].delete_prefix('/upload/')}")
         expect(File.file?(File.join(upload_dir, body['variants']['w480'].delete_prefix('/upload/')))).to be(true)
+      end
+
+      it 'stores displayed dimensions and decides copies from them for an oriented photo' do
+        # stored 1600x700 with orientation 6 is displayed 700x1600
+        write_oriented_jpeg(image_path, '1600x700')
+        body = upload_image
+        expect(last_response.status).to eq(201)
+        expect(body['width']).to eq(700)
+        expect(body['height']).to eq(1600)
+        expect(V7CMS::Asset.find(body['id']).slice(:width, :height).values).to eq([700, 1600])
+        expect(body['variants'].keys).to contain_exactly('w480', 'sq320')
       end
 
       it 'still answers 201 with empty variants when copies cannot be made' do
@@ -262,6 +275,19 @@ RSpec.describe 'Assets API', type: :request do
     it 'returns 404 for a directory' do
       FileUtils.mkdir_p(File.join(temp_dir, '2025/12'))
       get '/upload/2025/12'
+      expect(last_response.status).to eq(404)
+    end
+
+    it 'returns 404 for a path containing a NUL byte' do
+      get '/upload/2025/12/test%00.jpg'
+      expect(last_response.status).to eq(404)
+    end
+
+    it 'returns 404 for a file whose name starts with a dot, such as a temporary copy' do
+      FileUtils.mkdir_p(File.join(temp_dir, '_sized/w480/2025/12'))
+      File.binwrite(File.join(temp_dir, '_sized/w480/2025/12/.abc123.tmp.jpg'), 'partial')
+
+      get '/upload/_sized/w480/2025/12/.abc123.tmp.jpg'
       expect(last_response.status).to eq(404)
     end
 

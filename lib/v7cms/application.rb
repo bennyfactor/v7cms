@@ -1580,9 +1580,13 @@ module V7CMS
     # (originals and sized copies in development; Apache serves them directly)
     get '/upload/*' do
       path = params[:splat].first.to_s
+
+      # NUL bytes and dot files (the temporary files written while copies are
+      # made) are never served.
+      halt 404, 'File not found' if path.include?("\0") || File.basename(path).start_with?('.')
+
       base = File.expand_path(V7CMS::Asset.storage_adapter.base_path)
       file_path = File.expand_path(path, base)
-
       halt 404, 'File not found' unless file_path.start_with?("#{base}/") && File.file?(file_path)
 
       # Determine content type
@@ -1736,8 +1740,7 @@ module V7CMS
       width, height = nil, nil
       if content_type.start_with?('image/') && !content_type.include?('svg')
         begin
-          require 'fastimage'
-          size = FastImage.size(File.join(adapter.base_path, storage_key))
+          size = V7CMS::ImageVariants.dimensions(File.join(adapter.base_path, storage_key))
           width, height = size if size
         rescue => e
           warn "Failed to get image dimensions: #{e.message}"
@@ -1757,7 +1760,7 @@ module V7CMS
       )
 
       if V7CMS::ImageVariants.eligible?(content_type)
-        V7CMS::ImageVariants.generate(storage_key, content_type: content_type, width: width, height: height)
+        V7CMS::ImageVariants.generate(storage_key, content_type: content_type)
       end
 
       status 201

@@ -521,9 +521,10 @@ namespace :v7cms do
 
     Dir.glob(File.join(upload_dir, '**', '*')).each do |file_path|
       next if File.directory?(file_path)
-      next if file_path.include?('/.cache/') || file_path.include?("/#{V7CMS::ImageVariants::DIR}/")
 
-      storage_key = file_path.sub("#{upload_dir}/", '')
+      storage_key = file_path.delete_prefix("#{upload_dir}/")
+      next if storage_key.start_with?('.cache/', "#{V7CMS::ImageVariants::DIR}/")
+
       ext = File.extname(file_path).downcase
 
       # Skip unsupported file types
@@ -547,8 +548,7 @@ namespace :v7cms do
         # Get dimensions for images
         width, height = nil, nil
         if content_type.start_with?('image/') && !content_type.include?('svg')
-          require 'fastimage'
-          size = FastImage.size(file_path)
+          size = V7CMS::ImageVariants.dimensions(file_path)
           width, height = size if size
         end
 

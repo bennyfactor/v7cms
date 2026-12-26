@@ -9,6 +9,43 @@ RSpec.describe V7CMS::Storage::LocalAdapter do
 
   after { FileUtils.rm_rf(temp_dir) }
 
+  describe 'reserved keys' do
+    ['_sized/w480/2025/12/a.jpg', '.cache/w200/a.jpg', '2025/../_sized/w480/a.jpg',
+     './_sized/w480/a.jpg', '2025/12/../../.cache/a.jpg',].each do |key|
+      it "refuses to store #{key}" do
+        expect { adapter.store(StringIO.new('x'), key) }.to raise_error(ArgumentError, /Reserved/)
+        expect(Dir.glob(File.join(temp_dir, '**', '*'), File::FNM_DOTMATCH).select { |f| File.file?(f) }).to be_empty
+      end
+    end
+
+    it 'refuses a key that escapes the base path' do
+      outside = File.join(File.dirname(temp_dir), 'escape-v7cms.txt')
+      expect { adapter.store(StringIO.new('x'), '../escape-v7cms.txt') }.to raise_error(ArgumentError)
+      expect { adapter.store(StringIO.new('x'), '2025/../../escape-v7cms.txt') }.to raise_error(ArgumentError)
+      expect(File.exist?(outside)).to be(false)
+    ensure
+      FileUtils.rm_f(outside)
+    end
+
+    it 'still stores a normal key whose path is normalised' do
+      adapter.store(StringIO.new('ok'), '2025/./12/../12/ok.txt')
+      expect(File.read(File.join(temp_dir, '2025/12/ok.txt'))).to eq('ok')
+    end
+
+    it 'never generates a reserved key' do
+      keys = ['_sized', '.cache', '../x', '_sized.jpg', '.png'].map { |name| adapter.generate_unique_key(name) }
+      keys.each { |key| expect(key).not_to start_with('_sized/', '.cache/', '..') }
+      expect(keys.first).to match(%r{\A\d{4}/\d{2}/})
+    end
+
+    it 'keeps exists? and delete working for a normal key' do
+      adapter.store(StringIO.new('x'), '2025/12/a.txt')
+      expect(adapter.exists?('2025/12/a.txt')).to be(true)
+      adapter.delete('2025/12/a.txt')
+      expect(adapter.exists?('2025/12/a.txt')).to be(false)
+    end
+  end
+
   describe '#store' do
     it 'stores a file at the given key' do
       file = StringIO.new('test content')

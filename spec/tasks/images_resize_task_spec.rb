@@ -33,6 +33,27 @@ RSpec.describe 'v7cms:images:resize and v7cms:import_assets' do # rubocop:disabl
   end
 
   describe 'import_assets' do
+    include OrientedImage
+
+    it 'still imports files when the upload directory itself lives under a _sized or .cache path' do
+      odd_root = File.join(root, '_sized', '.cache', 'site')
+      odd_base = File.join(odd_root, 'upload')
+      FileUtils.mkdir_p(File.join(odd_base, '2025/01'))
+      File.binwrite(File.join(odd_base, '2025/01/real.jpg'), 'x')
+      allow(V7CMS).to receive(:project_root).and_return(odd_root)
+
+      expect { Rake::Task['v7cms:import_assets'].invoke }.to output(/Imported: 1/).to_stdout
+      expect(V7CMS::Asset.pluck(:storage_key)).to eq(['2025/01/real.jpg'])
+    end
+
+    it 'stores displayed dimensions for an oriented photo' do
+      write_oriented_jpeg(File.join(base, '2025/01/phone.jpg'), '1600x700')
+      allow(V7CMS).to receive(:project_root).and_return(root)
+
+      expect { Rake::Task['v7cms:import_assets'].invoke }.to output(/Imported: 1/).to_stdout
+      expect(V7CMS::Asset.first.slice(:width, :height).values).to eq([700, 1600])
+    end
+
     it 'skips _sized and .cache files' do
       allow(V7CMS).to receive(:project_root).and_return(root)
       dir = base
