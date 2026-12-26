@@ -88,6 +88,17 @@ module V7CMS
         logger.error("Static change tracking failed for #{record.class}: #{e.class}: #{e.message}")
       end
 
+      # Queues a rebuild of every built file, for a change that is not a record
+      # change ChangeMap knows about (a deleted upload that built pages still
+      # refer to). Like changed, it builds at once outside a deferring block and
+      # is ignored while a build runs.
+      def request_full_rebuild
+        return if state[:building]
+
+        state[:all] = true
+        flush if state[:depth].zero?
+      end
+
       # fresh: true is passed by the web app, where requests never nest, so a
       # depth left over from a request that died cannot block future builds.
       # Use it only at the web edge: inside a deferring block it resets the

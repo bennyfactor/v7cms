@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 require 'fastimage'
+require 'digest'
 require 'fileutils'
 require 'securerandom'
+require_relative 'image_variants/locking'
 
 module V7CMS
   # Pre-made sized copies of uploaded raster images. Copies live only under
@@ -22,8 +24,13 @@ module V7CMS
     CODERS = { 'image/jpeg' => 'jpeg', 'image/png' => 'png', 'image/webp' => 'webp' }.freeze
     # Temporary files left by an interrupted run are swept once they are this old.
     TEMP_MAX_AGE = 3600
+    # Lock files live here, under _sized. The name starts with a dot, so the
+    # upload route never serves it and the asset import never lists it.
+    LOCK_DIR = '.locks'
 
     class << self
+      include Locking
+
       def available?
         return @available if defined?(@available)
 
@@ -72,13 +79,26 @@ module V7CMS
       # focal is [x, y] as fractions of the displayed width and height, or nil
       # for a centre crop; it only affects the square copy.
       def generate(storage_key, content_type:, force: false, focal: nil)
-        make_copies(storage_key, content_type, force: force, focal: focal, only: nil)
+        make_copies(storage_key, content_type, force: force, focal: focal, only: nil)[:present]
       end
 
-      # Remakes just the square copy, cropped around focal (nil: the centre).
-      # The old copy stays in place until the new one is written.
+      # Remakes just the square copy, cropped around the asset's focal point
+      # (nil: the centre). Remakes for one key run one at a time, across
+      # processes, and the point is read again from the database once the lock
+      # is held, so the square always matches what is stored; focal is used only
+      # when no asset row exists for the key. While the new copy is being written
+      # the old one stays in place, but if it cannot be made the old one is
+      # removed, because it shows a crop that no longer matches the stored point
+      # (the admin then falls back to the original, and saving the point again
+      # makes the square). Returns the size names now present.
       def remake_square(storage_key, content_type:, focal: nil)
-        make_copies(storage_key, content_type, force: true, focal: focal, only: SQUARE.keys)
+        square = SQUARE.keys.first
+        with_square_lock(storage_key) do
+          result = make_copies(storage_key, content_type, force: true, focal: stored_focal(storage_key, focal),
+                                                          only: SQUARE.keys)
+          remove_copy(square, storage_key) unless result[:written].include?(square)
+          existing(storage_key).keys
+        end
       end
 
       def existing(storage_key)
@@ -92,16 +112,9 @@ module V7CMS
       def delete(storage_key)
         return unless safe_key?(storage_key)
 
-        root = File.join(base_path, DIR)
-        sizes.each do |size|
-          path = path_for(key_for(size, storage_key))
-          FileUtils.rm_f(path)
-          dir = File.dirname(path)
-          while dir.start_with?("#{root}/") && Dir.exist?(dir) && Dir.empty?(dir)
-            Dir.rmdir(dir)
-            dir = File.dirname(dir)
-          end
-        end
+        sizes.each { |size| remove_copy(size, storage_key) }
+        FileUtils.rm_f(lock_path(storage_key))
+        prune_empty_dirs(File.join(base_path, DIR, LOCK_DIR), File.join(base_path, DIR))
       end
 
       # Removes temporary files an interrupted run left under _sized (names
@@ -112,7 +125,9 @@ module V7CMS
         return 0 unless Dir.exist?(root)
 
         cutoff = Time.now - max_age
+        locks = File.join(root, LOCK_DIR, '')
         Dir.glob(File.join(root, '**', '.*.tmp.*'), File::FNM_DOTMATCH).count do |path|
+          next false if path.start_with?(locks)
           next false unless File.file?(path) && File.mtime(path) < cutoff
 
           FileUtils.rm_f(path)
@@ -140,34 +155,61 @@ module V7CMS
 
       private
 
+      def prune_empty_dirs(dir, root)
+        while dir.start_with?("#{root}/") && Dir.exist?(dir) && Dir.empty?(dir)
+          Dir.rmdir(dir)
+          dir = File.dirname(dir)
+        end
+      end
+
+      def remove_copy(size, storage_key)
+        path = path_for(key_for(size, storage_key))
+        FileUtils.rm_f(path)
+        prune_empty_dirs(File.dirname(path), File.join(base_path, DIR))
+      end
+
+      def stored_focal(storage_key, given)
+        record = V7CMS::Asset.focal_point_columns? && V7CMS::Asset.find_by(storage_key: storage_key)
+        record ? record.focal : given
+      end
+
+      # { present: sizes on disk afterwards, written: sizes written by this
+      # call, failed: sizes this call tried and could not write }. A forced
+      # rewrite that fails keeps the old file, so present alone cannot say what
+      # this call did.
       def make_copies(storage_key, content_type, force:, focal:, only:)
-        return [] unless available? && eligible?(content_type) && safe_key?(storage_key)
-
+        result = { present: [], written: [], failed: [] }
         source = path_for(storage_key)
-        return [] unless File.file?(source)
+        displayed = copyable?(storage_key, content_type) && File.file?(source) && dimensions(source)
+        return result unless displayed
 
-        width, height = dimensions(source)
-        return [] unless width && height
-
-        wanted(width, height).each do |size|
+        wanted(*displayed).each do |size|
           next if only && !only.include?(size)
 
           dest = path_for(key_for(size, storage_key))
           next if !force && File.file?(dest)
 
-          make_copy(source, dest, size, focal, displayed: [width, height], content_type: content_type)
+          ok = make_copy(source, dest, size, focal, displayed: displayed, content_type: content_type)
+          (ok ? result[:written] : result[:failed]) << size
         end
-        existing(storage_key).keys
+        result.merge(present: existing(storage_key).keys)
       rescue StandardError => e
         warn "ImageVariants error for #{storage_key}: #{e.message}"
-        []
+        { present: [], written: [], failed: [] }
       end
 
-      # One size failing is reported and must not stop the others.
+      def copyable?(storage_key, content_type)
+        available? && eligible?(content_type) && safe_key?(storage_key)
+      end
+
+      # One size failing is reported and must not stop the others. Returns
+      # whether the copy was written.
       def make_copy(source, dest, size, focal, image)
         write_copy(source, dest, size, focal, image)
+        true
       rescue StandardError => e
         warn "ImageVariants error for #{dest.delete_prefix(base_path)} (#{size}): #{e.message}"
+        false
       end
 
       # Returns [:made | :skipped | :failed, copies newly made].
@@ -178,10 +220,15 @@ module V7CMS
         return [:failed, 0] unless width && height
 
         asset.update_columns(width: width, height: height) if [asset.width, asset.height] != [width, height]
-        before = existing(asset.storage_key).size
-        present = generate(asset.storage_key, content_type: asset.content_type, force: force, focal: asset.focal)
-        made = [force ? present.size : present.size - before, 0].max
-        [present.size < wanted(width, height).size ? :failed : :made, made]
+        result = with_square_lock(asset.storage_key) { backfill_copies(asset, force) }
+        failed = result[:failed].any? || result[:present].size < wanted(width, height).size
+        [failed ? :failed : :made, result[:written].size]
+      end
+
+      # Read the point again under the lock: one saved meanwhile must win.
+      def backfill_copies(asset, force)
+        current = V7CMS::Asset.find_by(id: asset.id) || asset
+        make_copies(asset.storage_key, asset.content_type, force: force, focal: current.focal, only: nil)
       end
 
       def wanted(width, height)

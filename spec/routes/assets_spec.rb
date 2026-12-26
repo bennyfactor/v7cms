@@ -332,6 +332,50 @@ RSpec.describe 'Assets API', type: :request do
 
       expect(V7CMS::Asset.find_by(id: asset.id)).to be_nil
     end
+
+    describe 'pages already built that refer to the width copies' do
+      let(:upload_dir) { Dir.mktmpdir('v7cms_test_delete') }
+
+      before do
+        allow(V7CMS::Asset).to receive(:storage_adapter).and_return(V7CMS::Storage::LocalAdapter.new(base_path: upload_dir))
+        login_as(admin_user)
+      end
+
+      after { FileUtils.rm_rf(upload_dir) }
+
+      def touch_copy(size, key)
+        path = File.join(upload_dir, V7CMS::ImageVariants.key_for(size, key))
+        FileUtils.mkdir_p(File.dirname(path))
+        File.write(path, 'x')
+      end
+
+      it 'asks for a full static rebuild when an asset with a width copy is deleted' do
+        asset = V7CMS::Asset.create!(asset_attributes)
+        touch_copy('w480', asset.storage_key)
+        expect(V7CMS::StaticSite).to receive(:build_all).once
+
+        delete "/api/assets/#{asset.id}"
+        expect(last_response).to be_ok
+      end
+
+      it 'requests nothing when the asset has no width copy, even with a square copy' do
+        asset = V7CMS::Asset.create!(asset_attributes)
+        touch_copy('sq320', asset.storage_key)
+        expect(V7CMS::StaticSite).not_to receive(:build_all)
+        expect(V7CMS::StaticSite).not_to receive(:build)
+
+        delete "/api/assets/#{asset.id}"
+        expect(last_response).to be_ok
+      end
+
+      it 'requests nothing for an asset with no copies at all' do
+        asset = V7CMS::Asset.create!(asset_attributes.merge(storage_key: '2025/12/doc.pdf', content_type: 'application/pdf'))
+        expect(V7CMS::StaticSite).not_to receive(:build_all)
+
+        delete "/api/assets/#{asset.id}"
+        expect(last_response).to be_ok
+      end
+    end
   end
 
   describe 'POST /api/assets (multipart upload)' do
@@ -427,6 +471,57 @@ RSpec.describe 'Assets API', type: :request do
         expect(FastImage.size(stale)).to eq([480, 270])
       end
 
+      describe 'copies left at the new key by an earlier file' do
+        let(:dated) { Time.now.strftime('%Y/%m') }
+
+        def plant_stale(name)
+          V7CMS::ImageVariants.sizes.map do |size|
+            path = File.join(upload_dir, V7CMS::ImageVariants.key_for(size, "#{dated}/#{name}"))
+            FileUtils.mkdir_p(File.dirname(path))
+            File.binwrite(path, 'stale')
+            path
+          end
+        end
+
+        it 'removes the ones the new image does not qualify for, such as an old square under 320 px' do
+          stale = plant_stale('big.jpg')
+          MiniMagick::Tool::Convert.new { |c| c.size('300x200') && (c << 'gradient:red-blue') && (c << image_path) }
+
+          body = upload_image
+          expect(last_response.status).to eq(201)
+          expect(body['variants']).to eq({})
+          expect(stale.map { |path| File.exist?(path) }).to all(be(false))
+        end
+
+        it 'removes them when the new file is a gif' do
+          stale = plant_stale('big.gif')
+          MiniMagick::Tool::Convert.new { |c| c.size('800x600') && (c << 'gradient:red-blue') && (c << File.join(upload_dir, 'big.gif')) }
+          post '/api/assets', file: Rack::Test::UploadedFile.new(File.join(upload_dir, 'big.gif'), 'image/gif')
+
+          expect(last_response.status).to eq(201)
+          expect(stale.map { |path| File.exist?(path) }).to all(be(false))
+        end
+
+        it 'removes them when generating fails' do
+          stale = plant_stale('big.jpg')
+          allow(ImageProcessing::MiniMagick).to receive(:source).and_raise(StandardError, 'boom')
+
+          expect { upload_image }.to output(/boom/).to_stderr
+          expect(last_response.status).to eq(201)
+          expect(stale.map { |path| File.exist?(path) }).to all(be(false))
+        end
+
+        it 'removes them when ImageMagick is not available' do
+          stale = plant_stale('big.jpg')
+          allow(V7CMS::ImageVariants).to receive(:available?).and_return(false)
+
+          body = upload_image
+          expect(last_response.status).to eq(201)
+          expect(body['variants']).to eq({})
+          expect(stale.map { |path| File.exist?(path) }).to all(be(false))
+        end
+      end
+
       it 'gives no copies, and still answers 201, for a text file uploaded as an image' do
         File.write(image_path, 'just some text')
         body = upload_image
@@ -444,6 +539,22 @@ RSpec.describe 'Assets API', type: :request do
         expect(File.exist?(copy)).to be(false)
         expect(Dir.children(File.join(upload_dir, '_sized'))).to eq([])
       end
+    end
+
+    it 'removes copies left at the new key even for a file type that gets none' do
+      login_as(admin_user)
+      stale = File.join(upload_dir, V7CMS::ImageVariants.key_for('w480', "#{Time.now.strftime('%Y/%m')}/doc.pdf"))
+      FileUtils.mkdir_p(File.dirname(stale))
+      File.binwrite(stale, 'stale')
+      pdf = Tempfile.new(['doc', '.pdf'])
+      pdf.write('%PDF-1.4')
+      pdf.rewind
+      post '/api/assets', file: Rack::Test::UploadedFile.new(pdf.path, 'application/pdf', true, original_filename: 'doc.pdf')
+
+      expect(last_response.status).to eq(201)
+      expect(File.exist?(stale)).to be(false)
+    ensure
+      pdf&.close!
     end
 
     it 'returns empty variants for a non-image upload' do

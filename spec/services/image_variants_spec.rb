@@ -492,6 +492,137 @@ RSpec.describe V7CMS::ImageVariants do
     end
   end
 
+  describe 'remaking the square' do
+    before { skip 'ImageMagick not available' unless described_class.available? }
+
+    let(:wide) { 'bands/wide.png' }
+    let(:square) { File.join(base, described_class.key_for('sq320', wide)) }
+
+    def asset_for(storage_key, **attrs)
+      V7CMS::Asset.create!({ filename: File.basename(storage_key), original_filename: File.basename(storage_key),
+                             content_type: 'image/png', file_size: 10, storage_key: storage_key,
+                             width: 1600, height: 400 }.merge(attrs))
+    end
+
+    it 'removes the old square when the remake fails, and a later remake makes the right crop' do
+      make_banded_image(wide, :wide)
+      described_class.generate(wide, content_type: 'image/png')
+      expect(File.file?(square)).to be(true)
+      allow(ImageProcessing::MiniMagick).to receive(:source).and_raise(StandardError, 'boom')
+
+      expect { described_class.remake_square(wide, content_type: 'image/png', focal: [0.0, 0.5]) }.to output(/boom/).to_stderr
+      expect(File.exist?(square)).to be(false)
+      expect(File.file?(File.join(base, described_class.key_for('w480', wide)))).to be(true)
+
+      allow(ImageProcessing::MiniMagick).to receive(:source).and_call_original
+      described_class.remake_square(wide, content_type: 'image/png', focal: [0.0, 0.5])
+      expect(square_colour(wide, 0, 0)).to eq(:red)
+    end
+
+    it 'removes the old square when the image no longer qualifies for one' do
+      make_image(wide, '1600x200')
+      FileUtils.mkdir_p(File.dirname(square))
+      File.write(square, 'old')
+
+      described_class.remake_square(wide, content_type: 'image/png', focal: [0.5, 0.5])
+      expect(File.exist?(square)).to be(false)
+    end
+
+    it 'crops for the focal point stored when the lock is held, not the one it was asked with' do
+      make_banded_image(wide, :wide)
+      asset = asset_for(wide, focal_x: 1.0, focal_y: 0.5)
+      described_class.generate(wide, content_type: 'image/png', focal: asset.focal)
+      allow(described_class).to receive(:with_square_lock).and_wrap_original do |original, *args, &block|
+        asset.update_columns(focal_x: 0.0, focal_y: 0.5) # another request saved a later point
+        original.call(*args, &block)
+      end
+
+      described_class.remake_square(wide, content_type: 'image/png', focal: [1.0, 0.5])
+      expect(square_colour(wide, 0, 0)).to eq(:red)
+    end
+
+    it 'holds an exclusive lock on a lock file under _sized/.locks while it works' do
+      make_banded_image(wide, :wide)
+      attempt = nil
+      allow(described_class).to receive(:write_copy).and_wrap_original do |original, *args|
+        File.open(described_class.lock_path(wide), File::RDWR | File::CREAT) { |f| attempt = f.flock(File::LOCK_EX | File::LOCK_NB) }
+        original.call(*args)
+      end
+
+      described_class.remake_square(wide, content_type: 'image/png', focal: [0.5, 0.5])
+      expect(attempt).to be(false)
+      expect(described_class.lock_path(wide)).to start_with(File.join(base, '_sized/.locks/'))
+      File.open(described_class.lock_path(wide), File::RDWR | File::CREAT) do |f|
+        expect(f.flock(File::LOCK_EX | File::LOCK_NB)).to eq(0)
+      end
+    end
+
+    it 'removes the lock file and its empty directory with the copies, and the sweep leaves lock files alone' do
+      make_banded_image(wide, :wide)
+      described_class.remake_square(wide, content_type: 'image/png', focal: [0.5, 0.5])
+      lock = described_class.lock_path(wide)
+      File.utime(Time.now - 7200, Time.now - 7200, lock)
+      expect(File.file?(lock)).to be(true)
+
+      expect(described_class.sweep_temp_files).to eq(0)
+      expect(File.file?(lock)).to be(true)
+
+      described_class.delete(wide)
+      expect(File.exist?(lock)).to be(false)
+      expect(Dir.children(File.join(base, '_sized'))).to eq([])
+    end
+
+    it 'takes the same lock for each asset in a forced backfill' do
+      make_banded_image(wide, :wide)
+      asset_for(wide)
+      expect(described_class).to receive(:with_square_lock).with(wide).and_call_original
+
+      described_class.backfill(force: true)
+    end
+
+    it 'crops a forced backfill for the focal point stored when the lock is held' do
+      make_banded_image(wide, :wide)
+      asset = asset_for(wide, focal_x: 1.0, focal_y: 0.5)
+      allow(described_class).to receive(:with_square_lock).and_wrap_original do |original, *args, &block|
+        V7CMS::Asset.where(id: asset.id).update_all(focal_x: 0.0)
+        original.call(*args, &block)
+      end
+
+      described_class.backfill(force: true)
+      expect(square_colour(wide, 0, 0)).to eq(:red)
+    end
+  end
+
+  describe 'reporting a forced backfill' do
+    before { skip 'ImageMagick not available' unless described_class.available? }
+
+    it 'counts nothing made and one failure when every rewrite fails, and keeps the old files' do
+      make_image(key, '1000x1000')
+      V7CMS::Asset.create!(filename: 'photo.jpg', original_filename: 'photo.jpg', content_type: 'image/jpeg',
+                           file_size: 10, storage_key: key, width: 1000, height: 1000)
+      described_class.generate(key, content_type: 'image/jpeg')
+      present = described_class.existing(key).keys
+      before = present.to_h { |size| [size, File.binread(File.join(base, described_class.key_for(size, key)))] }
+      allow(described_class).to receive(:write_copy).and_raise(StandardError, 'boom')
+
+      counts = nil
+      expect { counts = described_class.backfill(force: true) }.to output(/boom/).to_stderr
+      expect(counts).to eq(looked_at: 1, made: 0, skipped: 0, failed: 1)
+      expect(described_class.existing(key).keys).to match_array(present)
+      expect(before.all? { |size, bytes| File.binread(File.join(base, described_class.key_for(size, key))) == bytes }).to be(true)
+    end
+
+    it 'still returns the sizes present on disk from generate when forced writes fail' do
+      make_image(key, '1000x1000')
+      described_class.generate(key, content_type: 'image/jpeg')
+      allow(described_class).to receive(:write_copy).and_raise(StandardError, 'boom')
+
+      result = nil
+      expect { result = described_class.generate(key, content_type: 'image/jpeg', force: true) }.to output(/boom/).to_stderr
+      expect(result).to match_array(%w[w480 w960 sq320])
+    end
+  end
+
   context 'without ImageMagick' do
     before { allow(described_class).to receive(:available?).and_return(false) }
 
@@ -526,12 +657,12 @@ RSpec.describe V7CMS::ImageVariants do
       expect(described_class.backfill(force: true)).to eq(looked_at: 3, made: 3, skipped: 1, failed: 0)
     end
 
-    it 'passes each asset\'s focal point to generate' do
+    it 'passes each asset\'s focal point to the copy maker' do
       make_image('2025/01/big.jpg', '1000x1000')
       asset = asset_for('2025/01/big.jpg', 'image/jpeg', 1000, 1000)
       asset.update!(focal_x: 0.2, focal_y: 0.7)
-      expect(described_class).to receive(:generate)
-        .with('2025/01/big.jpg', content_type: 'image/jpeg', force: false, focal: [0.2, 0.7]).and_call_original
+      expect(described_class).to receive(:make_copies)
+        .with('2025/01/big.jpg', 'image/jpeg', force: false, focal: [0.2, 0.7], only: nil).and_call_original
 
       described_class.backfill
     end

@@ -1744,6 +1744,12 @@ module V7CMS
       # Store file
       adapter.store(file, storage_key)
 
+      # Whatever sits at this key under _sized belongs to an earlier file that
+      # used it. Remove it whatever this file is, so a copy of a size the new
+      # image does not get (or any copy, if none can be made) cannot show the
+      # old picture.
+      V7CMS::ImageVariants.delete(storage_key)
+
       # Get image dimensions if applicable
       width, height = nil, nil
       if content_type.start_with?('image/') && !content_type.include?('svg')
@@ -1768,9 +1774,7 @@ module V7CMS
       )
 
       if V7CMS::ImageVariants.eligible?(content_type)
-        # The key is brand new, so any copy already at it is left over from an
-        # earlier file that used the same key.
-        V7CMS::ImageVariants.generate(storage_key, content_type: content_type, force: true, focal: asset.focal)
+        V7CMS::ImageVariants.generate(storage_key, content_type: content_type, focal: asset.focal)
       end
 
       status 201
@@ -1836,10 +1840,15 @@ module V7CMS
       # Delete file from storage
       adapter = V7CMS::Asset.storage_adapter
       adapter.delete(asset.storage_key)
+      # Built pages refer to the width copies in their srcset. Once the copies
+      # are gone those URLs are broken, and a smaller image uploaded under the
+      # same name would leave them so, so every built page is rebuilt.
+      had_width_copies = V7CMS::ImageVariants.existing(asset.storage_key).keys.intersect?(V7CMS::ImageVariants::WIDTHS.keys)
       V7CMS::ImageVariants.delete(asset.storage_key)
 
       # Delete database record
       asset.destroy!
+      V7CMS::StaticSite.request_full_rebuild if had_width_copies
 
       json({ success: true })
     end
