@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'fileutils'
+require 'pathname'
 
 module V7CMS
   module Storage
@@ -13,6 +14,7 @@ module V7CMS
       end
 
       def store(file, key)
+        key = normalize_key(key)
         path = File.join(@base_path, key)
         FileUtils.mkdir_p(File.dirname(path))
 
@@ -43,6 +45,10 @@ module V7CMS
           Dir.rmdir(dir)
           dir = File.dirname(dir)
         end
+      rescue SystemCallError
+        # Another upload or delete changed a shared directory meanwhile. The
+        # file itself is gone, which is all the caller needs.
+        nil
       end
 
       def url(key)
@@ -55,8 +61,11 @@ module V7CMS
 
       def generate_unique_key(original_filename)
         date_path = Time.now.strftime('%Y/%m')
-        ext = File.extname(original_filename)
-        base = File.basename(original_filename, ext)
+        raw_ext = File.extname(original_filename)
+        base = File.basename(original_filename, raw_ext)
+        # Only lowercase letters and digits survive in the extension.
+        clean_ext = raw_ext.downcase.gsub(/[^a-z0-9]/, '')
+        ext = clean_ext.empty? ? '' : ".#{clean_ext}"
 
         # Sanitize filename
         base = base.downcase.gsub(/[^a-z0-9_-]/, '-').gsub(/-+/, '-').gsub(/^-|-$/, '')
@@ -75,6 +84,16 @@ module V7CMS
       end
 
       private
+
+      # Collapses . and .. segments, then refuses keys that leave the base path
+      # or land in the sized-copy or old cache directories (those are not assets).
+      def normalize_key(key)
+        clean = Pathname.new(key.to_s).cleanpath.to_s
+        raise ArgumentError, "Storage key escapes the base path: #{key}" if clean.start_with?('/', '../') || clean == '..' || clean == '.'
+        raise ArgumentError, "Reserved storage key: #{key}" if clean.start_with?("#{V7CMS::ImageVariants::DIR}/", '.cache/')
+
+        clean
+      end
 
       def default_base_path
         if defined?(V7CMS) && V7CMS.respond_to?(:project_root)

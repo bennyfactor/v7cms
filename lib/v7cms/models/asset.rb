@@ -25,6 +25,10 @@ module V7CMS
       message: 'is not an allowed file type'
     }
 
+    validates :focal_x, :focal_y, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: 1 }, allow_nil: true,
+                                  if: -> { self.class.focal_point_columns? }
+    validate :focal_point_is_complete, if: -> { self.class.focal_point_columns? }
+
     scope :images, -> { where("content_type LIKE 'image/%'") }
     scope :documents, -> { where(content_type: %w[application/pdf application/msword application/vnd.openxmlformats-officedocument.wordprocessingml.document application/vnd.ms-excel application/vnd.openxmlformats-officedocument.spreadsheetml.sheet]) }
     scope :audio, -> { where("content_type LIKE 'audio/%'") }
@@ -38,6 +42,25 @@ module V7CMS
 
     def url
       "/upload/#{storage_key}"
+    end
+
+    # Sized copies on disk, as { 'w480' => '/upload/_sized/w480/...' }.
+    def variants
+      return {} unless image?
+
+      V7CMS::ImageVariants.existing(storage_key)
+    end
+
+    # Where the square thumbnail is centred, as [x, y] fractions of the
+    # displayed width and height from the top-left, or nil for the centre.
+    def focal
+      [focal_x, focal_y] if self.class.focal_point_columns? && focal_x && focal_y
+    end
+
+    # Between new code going live and db:migrate the focal columns do not exist;
+    # callers treat that as "no focal point" (see Setting.site_url_column?).
+    def self.focal_point_columns?
+      (%w[focal_x focal_y] - column_names).empty?
     end
 
     def file_type_category
@@ -59,6 +82,14 @@ module V7CMS
 
     def self.storage_adapter
       @storage_adapter ||= V7CMS::Storage::LocalAdapter.new
+    end
+
+    private
+
+    def focal_point_is_complete
+      return if focal_x.nil? == focal_y.nil?
+
+      errors.add(:base, 'Focal point needs both focal_x and focal_y, or neither')
     end
   end
 end

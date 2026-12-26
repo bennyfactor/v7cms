@@ -31,6 +31,7 @@ ENV['GITHUB_CLIENT_ID'] ||= 'test-github-client-id'
 # This provides both V7CMS:: namespaced classes and backward-compatible aliases
 require_relative '../app/cms'
 require_relative 'support/static_site'
+require_relative 'support/oriented_image'
 
 RSpec.configure do |config|
   config.include Rack::Test::Methods

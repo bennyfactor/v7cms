@@ -47,6 +47,24 @@ RSpec.describe V7CMS::StaticSite do
     expect([full_builds.size, builds]).to eq([1, []])
   end
 
+  it 'builds everything once when a full rebuild is requested inside a deferring block, with other changes' do
+    allow(V7CMS::StaticSite::ChangeMap).to receive(:paths_for).and_return(['/posts/a'])
+
+    described_class.deferring do
+      described_class.request_full_rebuild
+      described_class.changed(post_record)
+      expect(full_builds).to be_empty
+    end
+
+    expect([full_builds.size, builds]).to eq([1, []])
+  end
+
+  it 'builds everything at once for a full rebuild requested outside a deferring block' do
+    described_class.request_full_rebuild
+
+    expect(full_builds.size).to eq(1)
+  end
+
   it 'flushes only at the outermost deferring block' do
     allow(V7CMS::StaticSite::ChangeMap).to receive(:paths_for).and_return(['/posts/a'])
 

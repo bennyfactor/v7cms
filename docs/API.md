@@ -132,10 +132,10 @@ All authenticated endpoints require an active session (via OAuth login).
 | `GET` | `/api/assets/capabilities` | No | Check image processing support and max upload size |
 | `GET` | `/api/assets` | No | List assets (paginated, filterable by type/search) |
 | `GET` | `/api/assets/:id` | No | Get single asset |
-| `POST` | `/api/assets` | Yes | Upload new asset (multipart form) |
-| `PUT` | `/api/assets/:id` | Yes | Update asset metadata (alt_text) |
+| `POST` | `/api/assets` | Yes | Upload new asset (multipart form); JPEG/PNG/WebP uploads also get sized copies, listed in the response as `variants` |
+| `PUT` | `/api/assets/:id` | Yes | Update asset metadata: `alt_text`, and the square thumbnail's focal point `focal_x` / `focal_y` (fractions 0.0 to 1.0 of the displayed width and height from the top-left; send both, or both `null` to go back to the centre). A bad value answers 422 and changes nothing. Changing the point remakes only the `sq320` copy. The asset JSON includes `focal_x`, `focal_y` and `updated_at` |
 | `DELETE` | `/api/assets/:id` | Yes | Delete asset and file |
-| `GET` | `/upload/*` | No | Serve uploaded file (supports image transforms via query params) |
+| `GET` | `/upload/*` | No | Serve an uploaded file or sized copy (`/upload/_sized/<size>/<key>`); query parameters are ignored |
 
 ## Content Versions
 

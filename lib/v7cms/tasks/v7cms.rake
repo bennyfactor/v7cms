@@ -521,9 +521,10 @@ namespace :v7cms do
 
     Dir.glob(File.join(upload_dir, '**', '*')).each do |file_path|
       next if File.directory?(file_path)
-      next if file_path.include?('/.cache/')
 
-      storage_key = file_path.sub("#{upload_dir}/", '')
+      storage_key = file_path.delete_prefix("#{upload_dir}/")
+      next if storage_key.start_with?('.cache/', "#{V7CMS::ImageVariants::DIR}/")
+
       ext = File.extname(file_path).downcase
 
       # Skip unsupported file types
@@ -547,8 +548,7 @@ namespace :v7cms do
         # Get dimensions for images
         width, height = nil, nil
         if content_type.start_with?('image/') && !content_type.include?('svg')
-          require 'fastimage'
-          size = FastImage.size(file_path)
+          size = V7CMS::ImageVariants.dimensions(file_path)
           width, height = size if size
         end
 
@@ -586,6 +586,30 @@ namespace :v7cms do
     puts "  Imported: #{imported}"
     puts "  Skipped: #{skipped}"
     puts "  Errors: #{errors}"
+  end
+
+  namespace :images do
+    desc 'Make missing sized copies of every uploaded image (FORCE=1 remakes all), then rebuild the static site'
+    task :resize do
+      require 'v7cms'
+
+      unless V7CMS::ImageVariants.available?
+        puts 'ImageMagick is not available; no sized copies were made'
+        exit 1
+      end
+
+      V7CMS::ImageVariants.sweep_temp_files
+      counts = V7CMS::ImageVariants.backfill(force: %w[1 true].include?(ENV['FORCE'].to_s)) do |done, total|
+        puts "#{done} of #{total} images" if (done % 25).zero?
+      end
+      puts "#{counts[:looked_at]} images looked at, #{counts[:made]} copies made, " \
+           "#{counts[:skipped]} skipped (ineligible), #{counts[:failed]} failed"
+      unless counts[:made].positive?
+        puts 'No copies were made, so pages already built keep their current images; ' \
+             'run rake v7cms:build to rebuild them if needed'
+      end
+      abort 'Static build finished with failures' if counts[:made].positive? && !static_build.call
+    end
   end
 
   desc 'Clean up expired content versions'

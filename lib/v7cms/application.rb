@@ -33,6 +33,7 @@ module V7CMS
     helpers V7CMS::MenuHelper
     helpers V7CMS::FormHelper
     helpers V7CMS::ThemeStyleHelper
+    helpers V7CMS::ResponsiveImagesHelper
 
     # Enable sessions for authentication
     enable :sessions
@@ -344,6 +345,7 @@ module V7CMS
         @record_id = @post.id
         @title = @post.title
         @post_content, @embedded_forms = expand_form_shortcodes(@post.content.to_s)
+        @post_content = responsive_content(@post_content)
         @description = plain_text_excerpt(@post.content)
       else
         # Serve published version content
@@ -1576,35 +1578,21 @@ module V7CMS
     # Upload File Serving Route
     # ============================================================================
 
-    # GET /upload/* - Serve uploaded files with optional transformations
+    # GET /upload/* - Serve an existing file under the upload directory
+    # (originals and sized copies in development; Apache serves them directly)
     get '/upload/*' do
-      path = params[:splat].first
-      adapter = V7CMS::Asset.storage_adapter
+      path = params[:splat].first.to_s
 
-      # Check if file exists
-      unless adapter.exists?(path)
-        halt 404, 'File not found'
-      end
+      # NUL bytes and dot files (the temporary files written while copies are
+      # made) are never served.
+      halt 404, 'File not found' if path.include?("\0") || File.basename(path).start_with?('.')
 
-      # Parse transform params
-      transform_params = V7CMS::ImageTransformer.parse_params(params)
-      cache_key = V7CMS::ImageTransformer.cache_key(transform_params)
+      base = File.expand_path(V7CMS::Asset.storage_adapter.base_path)
+      # Joined before expanding so a leading "~" is never taken as a home directory.
+      halt 404, 'File not found' if path.split('/').any? { |segment| segment.start_with?('~') }
 
-      file_path = File.join(adapter.base_path, path)
-
-      # If transforms requested and available, try to serve/create cached version
-      if cache_key && V7CMS::ImageTransformer.available?
-        cache_dir = File.join(adapter.base_path, '.cache', cache_key)
-        cached_path = File.join(cache_dir, path)
-
-        unless File.exist?(cached_path)
-          V7CMS::ImageTransformer.transform(file_path, transform_params, cached_path)
-        end
-
-        if File.exist?(cached_path)
-          file_path = cached_path
-        end
-      end
+      file_path = File.expand_path(File.join(base, path))
+      halt 404, 'File not found' unless file_path.start_with?("#{base}/") && File.file?(file_path)
 
       # Determine content type
       ext = File.extname(path).downcase
@@ -1647,14 +1635,18 @@ module V7CMS
         alt_text: asset.alt_text,
         type: asset.file_type_category,
         created_at: asset.created_at.iso8601,
-        uploaded_by: asset.uploaded_by&.name
+        uploaded_by: asset.uploaded_by&.name,
+        variants: asset.variants,
+        focal_x: (asset.focal_x if V7CMS::Asset.focal_point_columns?),
+        focal_y: (asset.focal_y if V7CMS::Asset.focal_point_columns?),
+        updated_at: asset.updated_at.iso8601(3)
       }
     end
 
     # GET /api/assets/capabilities - Check asset system capabilities
     get '/api/assets/capabilities' do
       json({
-        image_processing: V7CMS::ImageTransformer.available?,
+        image_processing: V7CMS::ImageVariants.available?,
         max_upload_size: V7CMS::Setting.instance.max_upload_size
       })
     end
@@ -1752,12 +1744,17 @@ module V7CMS
       # Store file
       adapter.store(file, storage_key)
 
+      # Whatever sits at this key under _sized belongs to an earlier file that
+      # used it. Remove it whatever this file is, so a copy of a size the new
+      # image does not get (or any copy, if none can be made) cannot show the
+      # old picture.
+      V7CMS::ImageVariants.delete(storage_key)
+
       # Get image dimensions if applicable
       width, height = nil, nil
       if content_type.start_with?('image/') && !content_type.include?('svg')
         begin
-          require 'fastimage'
-          size = FastImage.size(File.join(adapter.base_path, storage_key))
+          size = V7CMS::ImageVariants.dimensions(File.join(adapter.base_path, storage_key))
           width, height = size if size
         rescue => e
           warn "Failed to get image dimensions: #{e.message}"
@@ -1776,6 +1773,10 @@ module V7CMS
         uploaded_by: current_user
       )
 
+      if V7CMS::ImageVariants.eligible?(content_type)
+        V7CMS::ImageVariants.generate(storage_key, content_type: content_type, focal: asset.focal)
+      end
+
       status 201
       json(asset_json(asset))
     end
@@ -1788,10 +1789,50 @@ module V7CMS
       halt 404, json({ error: 'Asset not found' }) unless asset
 
       data = JSON.parse(request.body.read) rescue {}
+      data = {} unless data.is_a?(Hash)
 
-      # Only allow updating alt_text
-      if data.key?('alt_text')
-        asset.update!(alt_text: data['alt_text'])
+      # Only alt_text and the focal point can be updated. The focal point is
+      # read only when both keys are present; one alone is refused, and
+      # nothing is changed.
+      focal_given = data.key?('focal_x') && data.key?('focal_y')
+      if data.key?('focal_x') != data.key?('focal_y')
+        halt 422, json({ error: 'focal_x and focal_y must be sent together' })
+      end
+      if focal_given && !V7CMS::Asset.focal_point_columns?
+        halt 422, json({ error: 'The database needs migrating before focal points can be saved. Run the v7cms migrations (db:migrate) and try again.' })
+      end
+      focal_given &&= V7CMS::ImageVariants.eligible?(asset.content_type)
+      if focal_given
+        values = [data['focal_x'], data['focal_y']]
+        unless values.all? { |v| v.nil? || (v.is_a?(Numeric) && v.to_f.finite?) }
+          halt 422, json({ error: 'focal_x and focal_y must be numbers between 0 and 1, or both null' })
+        end
+
+        asset.focal_x, asset.focal_y = values
+        focal_changed = asset.focal_x_changed? || asset.focal_y_changed?
+        # The two coordinates are always written together. Writing only the
+        # one that differs from the loaded row could pair it with a value
+        # another request stored meanwhile, leaving one of them null.
+        if focal_changed
+          asset.focal_x_will_change!
+          asset.focal_y_will_change!
+        end
+      end
+      asset.alt_text = data['alt_text'] if data.key?('alt_text')
+
+      unless asset.save
+        halt 422, json({ error: asset.errors.full_messages.to_sentence })
+      end
+
+      # Remake when the point changed, and also when it was only sent again but
+      # the square is missing (an earlier remake may have failed).
+      if focal_given && (focal_changed ||
+                         !V7CMS::ImageVariants.existing(asset.storage_key).key?(V7CMS::ImageVariants::SQUARE.keys.first))
+        begin
+          V7CMS::ImageVariants.remake_square(asset.storage_key, content_type: asset.content_type, focal: asset.focal)
+        rescue => e
+          warn "Failed to remake the square copy for asset #{asset.id}: #{e.message}"
+        end
       end
 
       json(asset_json(asset))
@@ -1804,12 +1845,22 @@ module V7CMS
       asset = V7CMS::Asset.find_by(id: params[:id])
       halt 404, json({ error: 'Asset not found' }) unless asset
 
-      # Delete file from storage
+      # The original and the copies go together under the key's lock, so a
+      # remake or backfill that is converting finds the original gone and
+      # publishes nothing. Built pages refer to the width copies in their
+      # srcset. Once the copies are gone those URLs are broken, and a smaller
+      # image uploaded under the same name would leave them so, so every built
+      # page is rebuilt.
       adapter = V7CMS::Asset.storage_adapter
-      adapter.delete(asset.storage_key)
+      had_width_copies = false
+      V7CMS::ImageVariants.delete(asset.storage_key) do
+        had_width_copies = V7CMS::ImageVariants.existing(asset.storage_key).keys.intersect?(V7CMS::ImageVariants::WIDTHS.keys)
+        adapter.delete(asset.storage_key)
+      end
 
       # Delete database record
       asset.destroy!
+      V7CMS::StaticSite.request_full_rebuild if had_width_copies
 
       json({ success: true })
     end
@@ -3040,6 +3091,7 @@ module V7CMS
       raw_content = version ? version.content : page.content
       @page_title = version ? version.title : page.title
       @page_content, @embedded_forms = expand_form_shortcodes(raw_content)
+      @page_content = responsive_content(@page_content)
       @title = @page_title
       @description = plain_text_excerpt(raw_content)
       @page_hero_image_url = page.published_hero_image_url
@@ -3050,6 +3102,7 @@ module V7CMS
     def prepare_post_view(version)
       @title = version.title
       @post_content, @embedded_forms = expand_form_shortcodes(version.content.to_s)
+      @post_content = responsive_content(@post_content)
       @description = plain_text_excerpt(version.content)
     end
 
