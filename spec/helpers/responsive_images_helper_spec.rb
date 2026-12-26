@@ -134,6 +134,114 @@ RSpec.describe V7CMS::ResponsiveImagesHelper do
       expect(queries.size).to eq(1)
     end
 
+    describe 'leaving the rest of the content alone' do
+      let(:added) { / (?:srcset|sizes|loading|decoding)="[^"]*"/ }
+
+      before do
+        create_asset
+        touch_copy('w480')
+      end
+
+      def img_tag
+        %(<img src="/upload/#{key}">)
+      end
+
+      def changed(html)
+        host.responsive_content(html)
+      end
+
+      {
+        'inline svg viewBox' => '<svg viewBox="0 0 10 10"><path d="M0 0"/></svg>',
+        'mixed-case data attribute' => '<p data-A="1" DATA-b=\'2\'>x</p>',
+        'video source' => '<video controls><source src="/a.mp4" type="video/mp4"></video>',
+        'nbsp entity' => '<p>a&nbsp;b</p>',
+        'escaped quotes' => '<a title="say &quot;hi&quot;" href=x>y</a>',
+        'non-qualifying sibling' => '<img  src="/upload/other.jpg"  alt = "o">',
+        'bare ampersand' => '<p>fish & chips</p>',
+        'non-ascii text' => "<p>caf\u00e9 \u2014 \u00fc</p>",
+        'iframe' => '<iframe src="https://x.test/e" allowfullscreen></iframe>',
+        'self-closing br' => '<p>a<br/>b</p>'
+      }.each do |name, other|
+        it "changes only the image tag next to #{name}" do
+          html = "#{other}<p>#{img_tag}</p>#{other}"
+          out = changed(html)
+
+          expect(out).not_to eq(html)
+          expect(out.gsub(added, '')).to eq(html)
+        end
+      end
+
+      it 'handles the source-then-img case inside a video' do
+        html = %(<video><source src="/a.mp4"><img src="/upload/#{key}"></video><p>after</p>)
+
+        expect(changed(html).gsub(added, '')).to eq(html)
+      end
+
+      it 'copes with ">" inside a quoted alt' do
+        html = %(<img src="/upload/#{key}" alt="a > b">)
+        out = changed(html)
+
+        expect(out).to start_with(%(<img src="/upload/#{key}" alt="a > b" srcset=))
+        expect(out.gsub(added, '')).to eq(html)
+      end
+
+      it 'keeps a self-closing tag self-closing' do
+        out = changed(%(<img src="/upload/#{key}" />))
+
+        expect(out).to end_with(%( decoding="async" />))
+        expect(out.gsub(added, '')).to eq(%(<img src="/upload/#{key}" />))
+      end
+
+      it 'handles uppercase tags and single-quoted or unquoted src' do
+        ["<IMG SRC=\"/upload/#{key}\">", "<img src='/upload/#{key}'>", "<img src=/upload/#{key}>"].each do |html|
+          out = changed(html)
+          expect(out).to include('srcset="/upload/_sized/w480/'), html
+          expect(out.gsub(added, '')).to eq(html)
+        end
+      end
+
+      it 'does not add a second loading or sizes attribute' do
+        out = changed(%(<img src="/upload/#{key}" LOADING="eager" sizes="50vw">))
+
+        expect(out.scan(/loading=/i).size).to eq(1)
+        expect(out.scan('sizes=').size).to eq(1)
+      end
+
+      it 'leaves an img inside a comment, script, style, textarea or template alone' do
+        html = ["<!-- #{img_tag} -->", "<script>var a='#{img_tag}';</script>", "<style>/* #{img_tag} */</style>",
+                "<textarea>#{img_tag}</textarea>", "<template>#{img_tag}</template>", '<!-- unclosed',].join
+
+        expect(changed(html)).to equal(html)
+      end
+
+      it 'still changes an image that follows a comment or script' do
+        html = "<!-- #{img_tag} --><script>1</script>#{img_tag}"
+
+        expect(changed(html)).to eq("<!-- #{img_tag} --><script>1</script>#{img_tag.chomp('>')} " \
+                                    "#{changed(img_tag)[/srcset.*(?=>)/]}>")
+      end
+    end
+
+    describe 'keys that cannot be looked at' do
+      it 'leaves an image whose key has a NUL byte unchanged' do
+        html = '<img src="/upload/%00x.jpg">'
+
+        expect(host.responsive_content(html)).to equal(html)
+      end
+
+      it 'does not fail the content when one image raises, and still handles the others' do
+        create_asset
+        touch_copy('w480')
+        allow(V7CMS::ImageVariants).to receive(:existing).and_call_original
+        allow(V7CMS::ImageVariants).to receive(:existing).with('2025/01/bad.jpg').and_raise(SystemCallError.new('boom', 5))
+        html = %(<img src="/upload/2025/01/bad.jpg"><img src="/upload/#{key}">)
+        out = host.responsive_content(html)
+
+        expect(out).to start_with('<img src="/upload/2025/01/bad.jpg"><img')
+        expect(out).to include('srcset=')
+      end
+    end
+
     # rubocop:disable RSpec/MultipleExpectations
     it 'does not damage typical editor markup' do
       create_asset
@@ -176,6 +284,13 @@ RSpec.describe V7CMS::ResponsiveImagesHelper do
       expect(host.responsive_srcset("/upload/#{key}")).to be_nil
       expect(host.responsive_srcset('https://example.com/a.jpg')).to be_nil
       expect(host.responsive_srcset(nil)).to be_nil
+    end
+
+    it 'gives nil for a url with a NUL byte or when the lookup raises' do
+      expect(host.responsive_srcset('/upload/%00x.jpg')).to be_nil
+      allow(V7CMS::ImageVariants).to receive(:existing).and_raise(SystemCallError.new('boom', 5))
+
+      expect(host.responsive_srcset("/upload/#{key}")).to be_nil
     end
   end
 end

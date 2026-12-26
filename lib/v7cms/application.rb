@@ -1634,8 +1634,8 @@ module V7CMS
         created_at: asset.created_at.iso8601,
         uploaded_by: asset.uploaded_by&.name,
         variants: asset.variants,
-        focal_x: asset.focal_x,
-        focal_y: asset.focal_y,
+        focal_x: (asset.focal_x if V7CMS::Asset.focal_point_columns?),
+        focal_y: (asset.focal_y if V7CMS::Asset.focal_point_columns?),
         updated_at: asset.updated_at.iso8601(3)
       }
     end
@@ -1786,6 +1786,9 @@ module V7CMS
       asset.alt_text = data['alt_text'] if data.key?('alt_text')
 
       focal_given = data.key?('focal_x') || data.key?('focal_y')
+      if focal_given && !V7CMS::Asset.focal_point_columns?
+        halt 422, json({ error: 'The database needs migrating before focal points can be saved. Run the v7cms migrations (db:migrate) and try again.' })
+      end
       if focal_given && V7CMS::ImageVariants.eligible?(asset.content_type)
         values = [data['focal_x'], data['focal_y']]
         unless values.all? { |v| v.nil? || (v.is_a?(Numeric) && v.to_f.finite?) }

@@ -102,6 +102,44 @@ RSpec.describe 'Assets API', type: :request do
     end
   end
 
+  describe 'before the focal point migration has run' do
+    let(:asset) { V7CMS::Asset.create!(asset_attributes.merge(focal_x: 0.3, focal_y: 0.4)) }
+
+    before do
+      allow(V7CMS::Asset).to receive(:focal_point_columns?).and_return(false)
+      login_as(admin_user)
+    end
+
+    it 'reports null focal values in the asset JSON instead of failing' do
+      get "/api/assets/#{asset.id}"
+
+      expect(last_response).to be_ok
+      expect(JSON.parse(last_response.body)).to include('focal_x' => nil, 'focal_y' => nil)
+    end
+
+    it 'lists assets' do
+      asset
+      get '/api/assets'
+
+      expect(last_response).to be_ok
+    end
+
+    it 'answers 422 to a focal update, saying the database needs migrating, and changes nothing' do
+      put "/api/assets/#{asset.id}", { alt_text: 'New', focal_x: 0.9, focal_y: 0.9 }.to_json, 'CONTENT_TYPE' => 'application/json'
+
+      expect(last_response.status).to eq(422)
+      expect(JSON.parse(last_response.body)['error']).to match(/migrat/i)
+      expect(asset.reload.attributes.values_at('alt_text', 'focal_x', 'focal_y')).to eq([nil, 0.3, 0.4])
+    end
+
+    it 'still updates alt_text' do
+      put "/api/assets/#{asset.id}", { alt_text: 'New' }.to_json, 'CONTENT_TYPE' => 'application/json'
+
+      expect(last_response).to be_ok
+      expect(asset.reload.alt_text).to eq('New')
+    end
+  end
+
   describe 'PUT /api/assets/:id focal point' do
     let(:upload_dir) { Dir.mktmpdir('v7cms_test_focal') }
     let(:asset) { V7CMS::Asset.create!(asset_attributes) }

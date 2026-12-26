@@ -50,14 +50,86 @@ RSpec.describe 'Responsive images in built pages', type: :request do
     expect(doc.at('meta[property="og:image"]')['content']).to eq("https://example.com/upload/#{key}")
   end
 
-  it 'leaves stored content and the API unchanged' do
-    post = V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: %(<p><img src="/upload/#{key}"></p>))
-    post.publish!
-    env 'rack.session', {}
-    get "/api/posts/#{post.id}"
+  describe 'on the live site' do
+    let(:admin) { V7CMS::User.create!(email: 'a@example.com', name: 'A', provider: 'google_oauth2', uid: '1', admin: true) }
+    let(:html) { %(<p><img src="/upload/#{key}"></p>) }
 
-    expect(last_response.body).not_to include('srcset')
-    expect(post.reload.content).not_to include('srcset')
+    def tag_in(body)
+      Nokogiri::HTML(body).at('.prose img')
+    end
+
+    it 'leaves stored content and the API unchanged' do
+      post = V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: html)
+      post.publish!
+      get "/api/posts/#{post.id}"
+
+      expect(last_response.status).to eq(200)
+      expect(JSON.parse(last_response.body).dig('post', 'content')).to eq(html)
+      expect(last_response.body).not_to include('srcset')
+      expect(post.reload.content).to eq(html)
+    end
+
+    it 'leaves the RSS and Atom feeds without a srcset' do
+      V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: html, status: 'ready').publish!
+
+      %w[/feed/rss /feed/atom].each do |path|
+        get path
+        expect(last_response.status).to eq(200)
+        expect(last_response.body).to include("/upload/#{key}")
+        expect(last_response.body).not_to include('srcset')
+      end
+    end
+
+    it 'gives a published post page the srcset' do
+      V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: html).publish!
+      get '/posts/hello'
+
+      expect(tag_in(last_response.body)['srcset']).to eq(srcset)
+    end
+
+    it 'gives the admin draft preview of a post the srcset' do
+      V7CMS::Post.create!(title: 'Draft', slug: 'draft', content: html)
+      env 'rack.session', { user_id: admin.id }
+      get '/posts/draft'
+
+      expect(last_response.status).to eq(200)
+      expect(tag_in(last_response.body)['srcset']).to eq(srcset)
+    end
+
+    it 'gives a page shown through the catch-all route the srcset' do
+      V7CMS::Page.create!(title: 'About', slug: 'about', content: html).publish!
+      get '/about'
+
+      expect(last_response.status).to eq(200)
+      expect(tag_in(last_response.body)['srcset']).to eq(srcset)
+    end
+
+    it 'still renders a post whose image key has a NUL byte' do
+      V7CMS::Post.create!(title: 'Nul', slug: 'nul', content: '<p>hi</p><img src="/upload/%00x.jpg">').publish!
+      get '/posts/nul'
+
+      expect(last_response.status).to eq(200)
+      expect(last_response.body).to include('/upload/%00x.jpg')
+    end
+
+    it 'still renders a page whose hero image key has a NUL byte' do
+      V7CMS::Setting.instance.update!(site_url: 'https://example.com')
+      V7CMS::Page.create!(title: 'Hero', slug: 'hero', content: '<p>x</p>',
+                          hero_image_url: 'https://example.com/upload/%00x.jpg').publish!
+      get '/pages/hero'
+
+      expect(last_response.status).to eq(200)
+    end
+
+    it 'still renders when looking at the disk for one image fails' do
+      V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: html).publish!
+      allow(File).to receive(:file?).and_call_original
+      allow(File).to receive(:file?).with(a_string_including('_sized')).and_raise(SystemCallError.new('boom', 5))
+      get '/posts/hello'
+
+      expect(last_response.status).to eq(200)
+      expect(tag_in(last_response.body)['src']).to eq("/upload/#{key}")
+    end
   end
 
   describe 'admin media library thumbnails' do
