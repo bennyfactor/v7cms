@@ -20,7 +20,9 @@
 
         <% if @page_hero_image_url.present? %>
         <div class="mb-8">
+            <% hero = responsive_srcset(@page_hero_image_url, site_url: configured_site_url) %>
             <img src="<%= h(@page_hero_image_url) %>"
+                 <% if hero %>srcset="<%= h(hero[:srcset]) %>" sizes="<%= h(hero[:sizes]) %>" decoding="async"<% end %>
                  alt="<%= h(@page_title) %>"
                  class="w-full h-64 md:h-80 object-cover rounded-lg">
         </div>

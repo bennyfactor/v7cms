@@ -33,6 +33,7 @@ module V7CMS
     helpers V7CMS::MenuHelper
     helpers V7CMS::FormHelper
     helpers V7CMS::ThemeStyleHelper
+    helpers V7CMS::ResponsiveImagesHelper
 
     # Enable sessions for authentication
     enable :sessions
@@ -344,6 +345,7 @@ module V7CMS
         @record_id = @post.id
         @title = @post.title
         @post_content, @embedded_forms = expand_form_shortcodes(@post.content.to_s)
+        @post_content = responsive_content(@post_content)
         @description = plain_text_excerpt(@post.content)
       else
         # Serve published version content
@@ -3028,6 +3030,7 @@ module V7CMS
       raw_content = version ? version.content : page.content
       @page_title = version ? version.title : page.title
       @page_content, @embedded_forms = expand_form_shortcodes(raw_content)
+      @page_content = responsive_content(@page_content)
       @title = @page_title
       @description = plain_text_excerpt(raw_content)
       @page_hero_image_url = page.published_hero_image_url
@@ -3038,6 +3041,7 @@ module V7CMS
     def prepare_post_view(version)
       @title = version.title
       @post_content, @embedded_forms = expand_form_shortcodes(version.content.to_s)
+      @post_content = responsive_content(@post_content)
       @description = plain_text_excerpt(version.content)
     end
 

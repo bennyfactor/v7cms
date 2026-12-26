@@ -5,6 +5,13 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.9] - 2026-12-25
+
+### Added
+- Sized copies of uploaded images, made at upload and by `rake v7cms:images:resize`, kept under `upload/_sized/<size>/<key>` (see the API and architecture docs)
+- Public pages use the sized copies of uploaded images. A post or page image that points at `/upload/<key>` gets a `srcset` listing the width copies (`w480`, `w960`, `w1280`) that exist on disk, `sizes="(max-width: 896px) 100vw, 896px"`, and `loading="lazy"` and `decoding="async"` unless the image already sets them. An original at most 1280 wide is listed last with its own width; a wider one is not listed, and the square copy is never used. The page hero image gets the same `srcset` and `sizes` (without lazy loading) when it points at this site's own `/upload/` (the Site URL must be set), and share tags keep the original. An image with no width copy, an image with a query string or its own `srcset`, and everything else in the content are left as they were. Stored content, the API and the feeds are not changed. **Run `v7cms:build` after upgrading**
+- The admin media library shows the square 320px copy as the thumbnail when there is one
+
 ## [0.4.8] - 2026-12-24
 
 ### Changed
