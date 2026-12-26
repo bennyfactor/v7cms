@@ -1782,14 +1782,18 @@ module V7CMS
       data = JSON.parse(request.body.read) rescue {}
       data = {} unless data.is_a?(Hash)
 
-      # Only alt_text and the focal point can be updated
-      asset.alt_text = data['alt_text'] if data.key?('alt_text')
-
-      focal_given = data.key?('focal_x') || data.key?('focal_y')
+      # Only alt_text and the focal point can be updated. The focal point is
+      # read only when both keys are present; one alone is refused, and
+      # nothing is changed.
+      focal_given = data.key?('focal_x') && data.key?('focal_y')
+      if data.key?('focal_x') != data.key?('focal_y')
+        halt 422, json({ error: 'focal_x and focal_y must be sent together' })
+      end
       if focal_given && !V7CMS::Asset.focal_point_columns?
         halt 422, json({ error: 'The database needs migrating before focal points can be saved. Run the v7cms migrations (db:migrate) and try again.' })
       end
-      if focal_given && V7CMS::ImageVariants.eligible?(asset.content_type)
+      focal_given &&= V7CMS::ImageVariants.eligible?(asset.content_type)
+      if focal_given
         values = [data['focal_x'], data['focal_y']]
         unless values.all? { |v| v.nil? || (v.is_a?(Numeric) && v.to_f.finite?) }
           halt 422, json({ error: 'focal_x and focal_y must be numbers between 0 and 1, or both null' })
@@ -1797,12 +1801,16 @@ module V7CMS
 
         asset.focal_x, asset.focal_y = values
       end
+      asset.alt_text = data['alt_text'] if data.key?('alt_text')
 
       unless asset.save
         halt 422, json({ error: asset.errors.full_messages.to_sentence })
       end
 
-      if focal_given && (asset.saved_change_to_focal_x? || asset.saved_change_to_focal_y?)
+      # Remake when the point changed, and also when it was only sent again but
+      # the square is missing (an earlier remake may have failed).
+      if focal_given && (asset.saved_change_to_focal_x? || asset.saved_change_to_focal_y? ||
+                         !V7CMS::ImageVariants.existing(asset.storage_key).key?('sq320'))
         begin
           V7CMS::ImageVariants.remake_square(asset.storage_key, content_type: asset.content_type, focal: asset.focal)
         rescue => e

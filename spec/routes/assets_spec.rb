@@ -231,11 +231,40 @@ RSpec.describe 'Assets API', type: :request do
       expect(last_response).to be_ok
     end
 
-    it 'does not remake when the focal point is unchanged' do
+    it 'does not remake when the focal point is unchanged and the square exists' do
       asset.update!(focal_x: 0.1, focal_y: 0.2)
+      square = File.join(upload_dir, V7CMS::ImageVariants.key_for('sq320', asset.storage_key))
+      FileUtils.mkdir_p(File.dirname(square))
+      File.write(square, 'present')
       expect(V7CMS::ImageVariants).not_to receive(:remake_square)
       put_asset(focal_x: 0.1, focal_y: 0.2)
       expect(last_response).to be_ok
+    end
+
+    it 'remakes on resend when the point is unchanged but the square is missing' do
+      asset.update!(focal_x: 0.1, focal_y: 0.2)
+      expect(V7CMS::ImageVariants).to receive(:remake_square)
+        .with(asset.storage_key, content_type: 'image/jpeg', focal: [0.1, 0.2])
+      put_asset(focal_x: 0.1, focal_y: 0.2)
+      expect(last_response).to be_ok
+    end
+
+    it 'remakes on a resent clear when the square is missing' do
+      expect(V7CMS::ImageVariants).to receive(:remake_square)
+        .with(asset.storage_key, content_type: 'image/jpeg', focal: nil)
+      put_asset(focal_x: nil, focal_y: nil)
+      expect(last_response).to be_ok
+    end
+
+    it 'answers 422 and changes nothing for one key alone, whatever its value, even on a non-image' do
+      pdf = V7CMS::Asset.create!(asset_attributes.merge(storage_key: '2025/12/one.pdf', content_type: 'application/pdf'))
+      expect(V7CMS::ImageVariants).not_to receive(:remake_square)
+      [[asset, { focal_x: nil }], [asset, { focal_y: 0.5 }], [pdf, { focal_x: 0.5 }], [pdf, { focal_y: nil }]].each do |target, body|
+        put_asset(body.merge(alt_text: 'Should not stick'), id: target.id)
+        expect(last_response.status).to eq(422)
+        target.reload
+        expect([target.focal, target.alt_text]).to eq([nil, nil])
+      end
     end
 
     it 'saves the point and still succeeds when the remake raises' do

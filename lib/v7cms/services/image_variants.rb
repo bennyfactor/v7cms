@@ -194,9 +194,11 @@ module V7CMS
       def square_around(pipeline, edge, focal, size)
         width, height = size
         scale = edge.to_f / [width, height].min
-        scaled = [(width * scale).round, (height * scale).round]
+        scaled = [(width * scale).round, (height * scale).round].map { |n| [n, edge].max }
         x, y = crop_offset(scaled, edge, focal)
-        pipeline.resize("#{edge}x#{edge}^").crop("#{edge}x#{edge}+#{x}+#{y}").repage('0x0')
+        # Resize to exactly the size the offset was worked out against ("!"),
+        # so a window clamped to the far edge cannot run past it.
+        pipeline.resize("#{scaled[0]}x#{scaled[1]}!").crop("#{edge}x#{edge}+#{x}+#{y}").repage('0x0')
       end
 
       # The window's top-left corner within the scaled image.

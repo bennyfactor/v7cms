@@ -334,6 +334,43 @@ RSpec.describe V7CMS::ImageVariants do
       expect(dims('sq320', wide)).to eq([320, 320])
     end
 
+    it 'makes the square exactly 320 x 320 for awkward sizes and focal points' do
+      fractions = [0.0, 0.5, 1.0]
+      %w[1601x901 999x333 333x999 321x320 320x4000 4001x321 320x321 641x640].each do |size|
+        name = "odd/#{size}.jpg"
+        make_image(name, size)
+        fractions.each do |fraction|
+          described_class.generate(name, content_type: 'image/jpeg', force: true, focal: [fraction, fraction])
+          expect(dims('sq320', name)).to eq([320, 320]), "#{size} focal #{fraction}: #{dims('sq320', name).inspect}"
+          described_class.remake_square(name, content_type: 'image/jpeg', focal: [fraction, 1 - fraction])
+          expect(dims('sq320', name)).to eq([320, 320]), "#{size} focal #{fraction}/#{1 - fraction}"
+        end
+      end
+    end
+
+    # Stored landscape (1600x400) with EXIF orientation 6, so it is shown as a
+    # portrait 400x1600 turned a quarter clockwise: the stored left edge becomes
+    # the displayed top. Displayed top to bottom: red, green, blue, yellow.
+    it 'takes a focal point in displayed coordinates for a rotated photo' do
+      rotated = 'bands/rotated.jpg'
+      path = File.join(base, rotated)
+      FileUtils.mkdir_p(File.dirname(path))
+      MiniMagick::Tool::Convert.new do |c|
+        c.size '400x400'
+        bands.each_key { |name| c << "xc:#{name}" }
+        c << '+append'
+        c << path
+      end
+      splice_exif(path, 6)
+      expect(described_class.dimensions(path)).to eq([400, 1600])
+
+      { 0.125 => :red, 0.375 => :green, 0.625 => :blue, 0.875 => :yellow }.each do |y, colour|
+        described_class.generate(rotated, content_type: 'image/jpeg', force: true, focal: [0.5, y])
+        expect([square_colour(rotated, 160, 10), square_colour(rotated, 160, 310)]).to eq([colour, colour])
+      end
+      expect(dims('sq320', rotated)).to eq([320, 320])
+    end
+
     it 'leaves the width copies alone' do
       make_banded_image(wide, :wide)
       crop(wide, [0.1, 0.5])
