@@ -25,6 +25,9 @@ module V7CMS
       message: 'is not an allowed file type'
     }
 
+    validates :focal_x, :focal_y, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: 1 }, allow_nil: true
+    validate :focal_point_is_complete
+
     scope :images, -> { where("content_type LIKE 'image/%'") }
     scope :documents, -> { where(content_type: %w[application/pdf application/msword application/vnd.openxmlformats-officedocument.wordprocessingml.document application/vnd.ms-excel application/vnd.openxmlformats-officedocument.spreadsheetml.sheet]) }
     scope :audio, -> { where("content_type LIKE 'audio/%'") }
@@ -47,6 +50,12 @@ module V7CMS
       V7CMS::ImageVariants.existing(storage_key)
     end
 
+    # Where the square thumbnail is centred, as [x, y] fractions of the
+    # displayed width and height from the top-left, or nil for the centre.
+    def focal
+      [focal_x, focal_y] if focal_x && focal_y
+    end
+
     def file_type_category
       case content_type
       when /\Aimage\//
@@ -66,6 +75,14 @@ module V7CMS
 
     def self.storage_adapter
       @storage_adapter ||= V7CMS::Storage::LocalAdapter.new
+    end
+
+    private
+
+    def focal_point_is_complete
+      return if focal_x.nil? == focal_y.nil?
+
+      errors.add(:base, 'Focal point needs both focal_x and focal_y, or neither')
     end
   end
 end

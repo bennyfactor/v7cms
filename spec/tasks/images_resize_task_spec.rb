@@ -47,6 +47,7 @@ RSpec.describe 'v7cms:images:resize and v7cms:import_assets' do # rubocop:disabl
     end
 
     it 'stores displayed dimensions for an oriented photo' do
+      skip 'ImageMagick not available' unless V7CMS::ImageVariants.available?
       write_oriented_jpeg(File.join(base, '2025/01/phone.jpg'), '1600x700')
       allow(V7CMS).to receive(:project_root).and_return(root)
 

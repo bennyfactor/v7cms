@@ -10,6 +10,9 @@ RSpec.describe V7CMS::ImageVariants do
   let(:base) { Dir.mktmpdir('v7cms_variants') }
   let(:key) { '2025/01/photo.jpg' }
 
+  # Four 400px bands, as a lossless PNG so pixel colours can be asserted.
+  let(:bands) { { red: [255, 0, 0], green: [0, 128, 0], blue: [0, 0, 255], yellow: [255, 255, 0] } }
+
   before do
     allow(V7CMS::Asset).to receive(:storage_adapter).and_return(V7CMS::Storage::LocalAdapter.new(base_path: base))
   end
@@ -29,6 +32,26 @@ RSpec.describe V7CMS::ImageVariants do
 
   def make_oriented_image(storage_key, size)
     write_oriented_jpeg(File.join(base, storage_key), size)
+  end
+
+  # Red, green, blue, yellow bands, side by side (wide) or stacked (tall).
+  def make_banded_image(storage_key, direction)
+    path = File.join(base, storage_key)
+    FileUtils.mkdir_p(File.dirname(path))
+    MiniMagick::Tool::Convert.new do |c|
+      c.size '400x400'
+      bands.each_key { |name| c << "xc:#{name}" }
+      c << (direction == :wide ? '+append' : '-append')
+      c << path
+    end
+    path
+  end
+
+  # The colour name nearest the pixel at (x, y) of the 320px square copy (col, row).
+  def square_colour(storage_key, col, row)
+    pixels = MiniMagick::Image.open(File.join(base, described_class.key_for('sq320', storage_key))).get_pixels
+    rgb = pixels[row][col]
+    bands.min_by { |_, c| c.zip(rgb).sum { |a, b| (a - b)**2 } }.first
   end
 
   def dims(size, storage_key)
@@ -248,6 +271,103 @@ RSpec.describe V7CMS::ImageVariants do
     end
   end
 
+  describe 'square crop around a focal point' do
+    before { skip 'ImageMagick not available' unless described_class.available? }
+
+    let(:wide) { 'bands/wide.png' }
+    let(:tall) { 'bands/tall.png' }
+
+    def crop(storage_key, focal)
+      described_class.generate(storage_key, content_type: 'image/png', force: true, focal: focal)
+    end
+
+    # wide is 1600x400: scaled so the short side is 320 it is 1280x320, and the
+    # square window slides along x. A band is 320 wide once scaled, so a window
+    # centred on a band centre shows exactly that band.
+    it 'centres the window on a focal point at the left, middle and right of a wide image' do
+      make_banded_image(wide, :wide)
+
+      crop(wide, [0.375, 0.5])
+      expect([square_colour(wide, 10, 160), square_colour(wide, 310, 160)]).to eq([:green, :green])
+
+      crop(wide, [0.625, 0.9])
+      expect([square_colour(wide, 10, 160), square_colour(wide, 310, 160)]).to eq([:blue, :blue])
+    end
+
+    it 'clamps the window so it stays inside the image at the edges' do
+      make_banded_image(wide, :wide)
+
+      crop(wide, [0.0, 0.5])
+      expect([square_colour(wide, 0, 0), square_colour(wide, 319, 319)]).to eq([:red, :red])
+
+      crop(wide, [1.0, 0.5])
+      expect([square_colour(wide, 0, 0), square_colour(wide, 319, 319)]).to eq([:yellow, :yellow])
+
+      # 0.1 would put the window's left edge outside the image; it is held at 0
+      crop(wide, [0.1, 0.5])
+      expect([square_colour(wide, 0, 160), square_colour(wide, 319, 160)]).to eq([:red, :red])
+    end
+
+    it 'follows the vertical focal coordinate on a tall image' do
+      make_banded_image(tall, :tall)
+
+      crop(tall, [0.5, 0.125])
+      expect([square_colour(tall, 160, 10), square_colour(tall, 160, 310)]).to eq([:red, :red])
+
+      crop(tall, [0.1, 0.625])
+      expect([square_colour(tall, 160, 10), square_colour(tall, 160, 310)]).to eq([:blue, :blue])
+
+      crop(tall, [0.5, 1.0])
+      expect([square_colour(tall, 160, 10), square_colour(tall, 160, 310)]).to eq([:yellow, :yellow])
+    end
+
+    it 'puts a mid-band focal point half and half' do
+      make_banded_image(wide, :wide)
+      crop(wide, [0.5, 0.5])
+      expect([square_colour(wide, 10, 160), square_colour(wide, 310, 160)]).to eq([:green, :blue])
+    end
+
+    it 'with no focal point crops from the centre, as before' do
+      make_banded_image(wide, :wide)
+      described_class.generate(wide, content_type: 'image/png', force: true)
+      expect([square_colour(wide, 10, 160), square_colour(wide, 310, 160)]).to eq([:green, :blue])
+      expect(dims('sq320', wide)).to eq([320, 320])
+    end
+
+    it 'leaves the width copies alone' do
+      make_banded_image(wide, :wide)
+      crop(wide, [0.1, 0.5])
+      expect(dims('w480', wide)).to eq([480, 120])
+      expect(dims('sq320', wide)).to eq([320, 320])
+    end
+
+    it 'remakes only the requested copy' do
+      make_banded_image(wide, :wide)
+      described_class.generate(wide, content_type: 'image/png')
+      w480 = File.join(base, described_class.key_for('w480', wide))
+      File.write(w480, 'sentinel')
+
+      described_class.remake_square(wide, content_type: 'image/png', focal: [0.0, 0.5])
+
+      expect(File.read(w480)).to eq('sentinel')
+      expect(square_colour(wide, 0, 0)).to eq(:red)
+    end
+
+    it 'keeps the old copy and leaves no temp file when a remake fails' do
+      make_banded_image(wide, :wide)
+      described_class.generate(wide, content_type: 'image/png')
+      sq = File.join(base, described_class.key_for('sq320', wide))
+      before = File.binread(sq)
+      allow(ImageProcessing::MiniMagick).to receive(:source).and_raise(StandardError, 'boom')
+
+      result = nil
+      expect { result = crop(wide, [0.0, 0.5]) }.to output(/boom/).to_stderr
+      expect(result).to eq([])
+      expect(File.binread(sq)).to eq(before)
+      expect(Dir.glob(File.join(base, '_sized/**/.*.tmp*'))).to eq([])
+    end
+  end
+
   context 'without ImageMagick' do
     before { allow(described_class).to receive(:available?).and_return(false) }
 
@@ -280,6 +400,16 @@ RSpec.describe V7CMS::ImageVariants do
 
       expect(described_class.backfill).to eq(looked_at: 3, made: 0, skipped: 1, failed: 0)
       expect(described_class.backfill(force: true)).to eq(looked_at: 3, made: 3, skipped: 1, failed: 0)
+    end
+
+    it 'passes each asset\'s focal point to generate' do
+      make_image('2025/01/big.jpg', '1000x1000')
+      asset = asset_for('2025/01/big.jpg', 'image/jpeg', 1000, 1000)
+      asset.update!(focal_x: 0.2, focal_y: 0.7)
+      expect(described_class).to receive(:generate)
+        .with('2025/01/big.jpg', content_type: 'image/jpeg', force: false, focal: [0.2, 0.7]).and_call_original
+
+      described_class.backfill
     end
 
     it 'corrects stale stored dimensions to the displayed ones' do

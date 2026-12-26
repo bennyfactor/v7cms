@@ -102,6 +102,152 @@ RSpec.describe 'Assets API', type: :request do
     end
   end
 
+  describe 'PUT /api/assets/:id focal point' do
+    let(:upload_dir) { Dir.mktmpdir('v7cms_test_focal') }
+    let(:asset) { V7CMS::Asset.create!(asset_attributes) }
+
+    before do
+      allow(V7CMS::Asset).to receive(:storage_adapter).and_return(
+        V7CMS::Storage::LocalAdapter.new(base_path: upload_dir)
+      )
+      login_as(admin_user)
+    end
+
+    after { FileUtils.rm_rf(upload_dir) }
+
+    def put_asset(body = {}, id: nil, **fields)
+      id ||= asset.id
+      put "/api/assets/#{id}", body.merge(fields).to_json, 'CONTENT_TYPE' => 'application/json'
+    end
+
+    it 'includes focal_x and focal_y in the asset JSON, null by default' do
+      get "/api/assets/#{asset.id}"
+      body = JSON.parse(last_response.body)
+      expect(body).to include('focal_x' => nil, 'focal_y' => nil)
+      expect(body['updated_at']).to match(/\A\d{4}-\d\d-\d\dT/)
+    end
+
+    it 'saves a focal point and returns it' do
+      allow(V7CMS::ImageVariants).to receive(:remake_square).and_return([])
+      put_asset(focal_x: 0.25, focal_y: 0.75)
+      expect(last_response).to be_ok
+      expect(JSON.parse(last_response.body)).to include('focal_x' => 0.25, 'focal_y' => 0.75)
+      expect(asset.reload.focal).to eq([0.25, 0.75])
+    end
+
+    it 'clears the focal point when both are null' do
+      allow(V7CMS::ImageVariants).to receive(:remake_square).and_return([])
+      asset.update!(focal_x: 0.1, focal_y: 0.2)
+      put_asset(focal_x: nil, focal_y: nil)
+      expect(last_response).to be_ok
+      expect(asset.reload.focal).to be_nil
+    end
+
+    it 'leaves the focal point alone when the request does not mention it' do
+      asset.update!(focal_x: 0.1, focal_y: 0.2)
+      expect(V7CMS::ImageVariants).not_to receive(:remake_square)
+      put_asset(alt_text: 'New alt')
+      expect(last_response).to be_ok
+      expect(asset.reload.focal).to eq([0.1, 0.2])
+      expect(asset.alt_text).to eq('New alt')
+    end
+
+    [
+      [{ focal_x: 0.5 }, 'only one coordinate'],
+      [{ focal_x: nil, focal_y: 0.5 }, 'one null and one number'],
+      [{ focal_x: 1.5, focal_y: 0.5 }, 'above 1'],
+      [{ focal_x: 0.5, focal_y: -0.1 }, 'below 0'],
+      [{ focal_x: '0.5', focal_y: '0.5' }, 'strings'],
+      [{ focal_x: true, focal_y: false }, 'booleans'],
+    ].each do |body, label|
+      it "answers 422 and changes nothing for #{label}" do
+        expect(V7CMS::ImageVariants).not_to receive(:remake_square)
+        put_asset(body.merge(alt_text: 'Should not stick'))
+        expect(last_response.status).to eq(422)
+        expect(JSON.parse(last_response.body)['error']).to be_a(String)
+        asset.reload
+        expect(asset.focal).to be_nil
+        expect(asset.alt_text).to be_nil
+      end
+    end
+
+    it 'bumps updated_at when the focal point changes' do
+      allow(V7CMS::ImageVariants).to receive(:remake_square).and_return([])
+      asset.update_columns(updated_at: 2.days.ago)
+      put_asset(focal_x: 0.3, focal_y: 0.3)
+      expect(asset.reload.updated_at).to be > 1.minute.ago
+    end
+
+    it 'remakes only the square copy, with the new focal point' do
+      expect(V7CMS::ImageVariants).to receive(:remake_square)
+        .with(asset.storage_key, content_type: 'image/jpeg', focal: [0.25, 0.75])
+      put_asset(focal_x: 0.25, focal_y: 0.75)
+      expect(last_response).to be_ok
+    end
+
+    it 'remakes the square copy from the centre when the point is cleared' do
+      asset.update!(focal_x: 0.1, focal_y: 0.2)
+      expect(V7CMS::ImageVariants).to receive(:remake_square)
+        .with(asset.storage_key, content_type: 'image/jpeg', focal: nil)
+      put_asset(focal_x: nil, focal_y: nil)
+      expect(last_response).to be_ok
+    end
+
+    it 'does not remake when the focal point is unchanged' do
+      asset.update!(focal_x: 0.1, focal_y: 0.2)
+      expect(V7CMS::ImageVariants).not_to receive(:remake_square)
+      put_asset(focal_x: 0.1, focal_y: 0.2)
+      expect(last_response).to be_ok
+    end
+
+    it 'saves the point and still succeeds when the remake raises' do
+      allow(V7CMS::ImageVariants).to receive(:remake_square).and_raise(StandardError, 'boom')
+      expect { put_asset(focal_x: 0.4, focal_y: 0.6) }.to output(/boom/).to_stderr
+      expect(last_response).to be_ok
+      expect(asset.reload.focal).to eq([0.4, 0.6])
+    end
+
+    it 'ignores a focal point on a non-image, without remaking' do
+      pdf = V7CMS::Asset.create!(asset_attributes.merge(storage_key: '2025/12/doc.pdf', content_type: 'application/pdf'))
+      expect(V7CMS::ImageVariants).not_to receive(:remake_square)
+      put_asset({ focal_x: 0.4, focal_y: 0.6 }, id: pdf.id)
+      expect(last_response).to be_ok
+      expect(pdf.reload.focal).to be_nil
+    end
+
+    it 'ignores a focal point on a gif, without remaking' do
+      gif = V7CMS::Asset.create!(asset_attributes.merge(storage_key: '2025/12/a.gif', content_type: 'image/gif'))
+      expect(V7CMS::ImageVariants).not_to receive(:remake_square)
+      put_asset({ focal_x: 0.4, focal_y: 0.6 }, id: gif.id)
+      expect(last_response).to be_ok
+      expect(gif.reload.focal).to be_nil
+    end
+
+    context 'with a real image' do
+      before do
+        skip 'ImageMagick not available' unless V7CMS::ImageVariants.available?
+        path = File.join(upload_dir, asset.storage_key)
+        FileUtils.mkdir_p(File.dirname(path))
+        MiniMagick::Tool::Convert.new do |c|
+          c.size '400x400'
+          %w[red green blue yellow].each { |colour| c << "xc:#{colour}" }
+          c << '+append'
+          c << path
+        end
+        V7CMS::ImageVariants.generate(asset.storage_key, content_type: 'image/jpeg')
+      end
+
+      it 'writes a new square copy at the same URL' do
+        sq = File.join(upload_dir, V7CMS::ImageVariants.key_for('sq320', asset.storage_key))
+        before = File.binread(sq)
+        put_asset(focal_x: 1.0, focal_y: 0.5)
+        expect(last_response).to be_ok
+        expect(File.binread(sq)).not_to eq(before)
+        expect(JSON.parse(last_response.body)['variants']['sq320']).to eq("/upload/_sized/sq320/#{asset.storage_key}")
+      end
+    end
+  end
+
   describe 'DELETE /api/assets/:id' do
     it 'requires authentication' do
       asset = V7CMS::Asset.create!(asset_attributes)

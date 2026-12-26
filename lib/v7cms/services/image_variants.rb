@@ -64,25 +64,16 @@ module V7CMS
       # ImageMagick is missing, the type is ineligible, or anything fails.
       # width and height are accepted for older callers but never trusted: the
       # decision is made from the file itself.
-      def generate(storage_key, content_type:, force: false, **)
-        return [] unless available? && eligible?(content_type) && safe_key?(storage_key)
+      # focal is [x, y] as fractions of the displayed width and height, or nil
+      # for a centre crop; it only affects the square copy.
+      def generate(storage_key, content_type:, force: false, focal: nil, **)
+        make_copies(storage_key, content_type, force: force, focal: focal, only: nil)
+      end
 
-        source = path_for(storage_key)
-        return [] unless File.file?(source)
-
-        width, height = dimensions(source)
-        return [] unless width && height
-
-        wanted(width, height).each do |size|
-          dest = path_for(key_for(size, storage_key))
-          next if !force && File.file?(dest)
-
-          write_copy(source, dest, size)
-        end
-        existing(storage_key).keys
-      rescue StandardError => e
-        warn "ImageVariants error for #{storage_key}: #{e.message}"
-        []
+      # Remakes just the square copy, cropped around focal (nil: the centre).
+      # The old copy stays in place until the new one is written.
+      def remake_square(storage_key, content_type:, focal: nil)
+        make_copies(storage_key, content_type, force: true, focal: focal, only: SQUARE.keys)
       end
 
       def existing(storage_key)
@@ -124,6 +115,29 @@ module V7CMS
 
       private
 
+      def make_copies(storage_key, content_type, force:, focal:, only:)
+        return [] unless available? && eligible?(content_type) && safe_key?(storage_key)
+
+        source = path_for(storage_key)
+        return [] unless File.file?(source)
+
+        width, height = dimensions(source)
+        return [] unless width && height
+
+        wanted(width, height).each do |size|
+          next if only && !only.include?(size)
+
+          dest = path_for(key_for(size, storage_key))
+          next if !force && File.file?(dest)
+
+          write_copy(source, dest, size, focal, [width, height])
+        end
+        existing(storage_key).keys
+      rescue StandardError => e
+        warn "ImageVariants error for #{storage_key}: #{e.message}"
+        []
+      end
+
       # Returns [:made | :skipped | :failed, copies newly made].
       def backfill_asset(asset, force)
         return [:skipped, 0] unless eligible?(asset.content_type)
@@ -133,7 +147,7 @@ module V7CMS
 
         asset.update_columns(width: width, height: height) if [asset.width, asset.height] != [width, height]
         before = existing(asset.storage_key).size
-        present = generate(asset.storage_key, content_type: asset.content_type, force: force)
+        present = generate(asset.storage_key, content_type: asset.content_type, force: force, focal: asset.focal)
         return [:failed, 0] if present.size < wanted(width, height).size
 
         [:made, force ? present.size : present.size - before]
@@ -145,13 +159,13 @@ module V7CMS
         sizes
       end
 
-      def write_copy(source, dest, size)
+      def write_copy(source, dest, size, focal, displayed)
         FileUtils.mkdir_p(File.dirname(dest))
         tmp = File.join(File.dirname(dest), ".#{SecureRandom.hex(6)}.tmp#{File.extname(dest)}")
         begin
           pipeline = ImageProcessing::MiniMagick.source(source).auto_orient.strip
           pipeline = pipeline.saver(quality: QUALITY) if QUALITY_TYPES.include?(File.extname(dest).downcase)
-          pipeline = resize(pipeline, size)
+          pipeline = resize(pipeline, size, focal, displayed)
           pipeline.call(destination: tmp)
           File.rename(tmp, dest)
         ensure
@@ -159,19 +173,37 @@ module V7CMS
         end
       end
 
-      def resize(pipeline, size)
-        if WIDTHS.key?(size)
-          pipeline.resize_to_limit(WIDTHS[size], nil)
-        else
-          edge = SQUARE.fetch(size)
-          pipeline.resize_to_fill(edge, edge, gravity: crop_gravity)
-        end
+      def resize(pipeline, size, focal, displayed)
+        return pipeline.resize_to_limit(WIDTHS[size], nil) if WIDTHS.key?(size)
+
+        edge = SQUARE.fetch(size)
+        return pipeline.resize_to_fill(edge, edge, gravity: crop_gravity) unless focal
+
+        square_around(pipeline, edge, focal, displayed)
       end
 
-      # The one place that decides which part of the image the square keeps.
-      # A per-image focal point can replace this later.
+      # The one place that decides which part of the image the square keeps
+      # when there is no focal point.
       def crop_gravity
         'Center'
+      end
+
+      # Scales so the short side is edge, then keeps the edge x edge window
+      # along the long axis centred on the focal coordinate, held inside the
+      # image. focal is relative to the displayed (auto-oriented) image.
+      def square_around(pipeline, edge, focal, size)
+        width, height = size
+        scale = edge.to_f / [width, height].min
+        scaled = [(width * scale).round, (height * scale).round]
+        x, y = crop_offset(scaled, edge, focal)
+        pipeline.resize("#{edge}x#{edge}^").crop("#{edge}x#{edge}+#{x}+#{y}").repage('0x0')
+      end
+
+      # The window's top-left corner within the scaled image.
+      def crop_offset(scaled, edge, focal)
+        scaled.zip(focal).map do |extent, fraction|
+          ((fraction * extent) - (edge / 2.0)).round.clamp(0, [extent - edge, 0].max)
+        end
       end
 
       def safe_key?(storage_key)

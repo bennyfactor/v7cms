@@ -1633,7 +1633,10 @@ module V7CMS
         type: asset.file_type_category,
         created_at: asset.created_at.iso8601,
         uploaded_by: asset.uploaded_by&.name,
-        variants: asset.variants
+        variants: asset.variants,
+        focal_x: asset.focal_x,
+        focal_y: asset.focal_y,
+        updated_at: asset.updated_at.iso8601(3)
       }
     end
 
@@ -1762,7 +1765,7 @@ module V7CMS
       )
 
       if V7CMS::ImageVariants.eligible?(content_type)
-        V7CMS::ImageVariants.generate(storage_key, content_type: content_type)
+        V7CMS::ImageVariants.generate(storage_key, content_type: content_type, focal: asset.focal)
       end
 
       status 201
@@ -1777,10 +1780,31 @@ module V7CMS
       halt 404, json({ error: 'Asset not found' }) unless asset
 
       data = JSON.parse(request.body.read) rescue {}
+      data = {} unless data.is_a?(Hash)
 
-      # Only allow updating alt_text
-      if data.key?('alt_text')
-        asset.update!(alt_text: data['alt_text'])
+      # Only alt_text and the focal point can be updated
+      asset.alt_text = data['alt_text'] if data.key?('alt_text')
+
+      focal_given = data.key?('focal_x') || data.key?('focal_y')
+      if focal_given && V7CMS::ImageVariants.eligible?(asset.content_type)
+        values = [data['focal_x'], data['focal_y']]
+        unless values.all? { |v| v.nil? || (v.is_a?(Numeric) && v.to_f.finite?) }
+          halt 422, json({ error: 'focal_x and focal_y must be numbers between 0 and 1, or both null' })
+        end
+
+        asset.focal_x, asset.focal_y = values
+      end
+
+      unless asset.save
+        halt 422, json({ error: asset.errors.full_messages.to_sentence })
+      end
+
+      if focal_given && (asset.saved_change_to_focal_x? || asset.saved_change_to_focal_y?)
+        begin
+          V7CMS::ImageVariants.remake_square(asset.storage_key, content_type: asset.content_type, focal: asset.focal)
+        rescue => e
+          warn "Failed to remake sq320 for asset #{asset.id}: #{e.message}"
+        end
       end
 
       json(asset_json(asset))
