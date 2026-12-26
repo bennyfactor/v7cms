@@ -18,6 +18,7 @@ module V7CMS
     MAX_PATH = 200
     MAX_METHOD = 10
     RETENTION_DAYS = 30
+    RETENTION_ENV = 'V7CMS_REQUEST_LOG_DAYS'
     OFF_VALUES = %w[0 false off].freeze
     ON_VALUES = %w[1 true on].freeze
     FILE_PATTERN = /\Arequests-(\d{4}-\d{2}-\d{2})\.log\z/
@@ -46,6 +47,7 @@ module V7CMS
 
     @mutex = Mutex.new
     @warned = false
+    @retention_warned = false
     @pruned_on = nil
 
     class << self
@@ -53,6 +55,7 @@ module V7CMS
       def reset!
         @mutex.synchronize do
           @warned = false
+          @retention_warned = false
           @pruned_on = nil
         end
       end
@@ -66,6 +69,18 @@ module V7CMS
         return ON_VALUES.include?(value) if ENV['RACK_ENV'] == 'test'
 
         true
+      end
+
+      # How many days of request logs to keep: V7CMS_REQUEST_LOG_DAYS, default
+      # 30. Zero keeps them forever. Anything that is not a whole number of 0 or
+      # more falls back to 30, with one warning per process.
+      def retention_days
+        value = ENV[RETENTION_ENV].to_s.strip
+        return RETENTION_DAYS if value.empty?
+        return value.to_i if value.match?(/\A\d+\z/)
+
+        warn_retention(value)
+        RETENTION_DAYS
       end
 
       def directory
@@ -134,7 +149,10 @@ module V7CMS
       # A tidy-up problem is not a write failure: skip what cannot be swept and
       # say nothing, so the warning stays for the log itself.
       def prune(today)
-        cutoff = today - RETENTION_DAYS
+        days = retention_days
+        return if days.zero?
+
+        cutoff = today - days
         Dir.children(directory).each { |name| prune_file(name, cutoff) }
       rescue SystemCallError
         nil
@@ -147,6 +165,15 @@ module V7CMS
         File.delete(File.join(directory, name))
       rescue Date::Error, SystemCallError
         nil
+      end
+
+      def warn_retention(value)
+        first = @mutex.synchronize do
+          next false if @retention_warned
+
+          @retention_warned = true
+        end
+        warn "v7cms: #{RETENTION_ENV} must be a whole number of days, 0 or more (got #{value.inspect}); keeping 30 days" if first
       end
 
       def warn_once(error)

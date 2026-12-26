@@ -257,6 +257,71 @@ RSpec.describe V7CMS::RequestLog do
         expect(File).not_to exist(other)
       end
 
+      it 'leaves stats-history.tsv alone' do
+        make_log('2026-01-01')
+        history = File.join(log_dir, 'stats-history.tsv')
+        File.write(history, "date\treached_ruby\ttotal\tshare_percent\n")
+
+        described_class.record(env_for('/'), 200, {})
+
+        expect(File.read(history)).to eq("date\treached_ruby\ttotal\tshare_percent\n")
+      end
+
+      describe 'V7CMS_REQUEST_LOG_DAYS' do
+        around do |example|
+          saved = ENV.fetch('V7CMS_REQUEST_LOG_DAYS', nil)
+          example.run
+        ensure
+          saved.nil? ? ENV.delete('V7CMS_REQUEST_LOG_DAYS') : ENV['V7CMS_REQUEST_LOG_DAYS'] = saved
+        end
+
+        it 'keeps 30 days when it is unset or empty' do
+          ENV.delete('V7CMS_REQUEST_LOG_DAYS')
+          expect(described_class.retention_days).to eq(30)
+
+          ENV['V7CMS_REQUEST_LOG_DAYS'] = ''
+          expect(described_class.retention_days).to eq(30)
+        end
+
+        it 'keeps a 100-day-old file when set to 365' do
+          ENV['V7CMS_REQUEST_LOG_DAYS'] = '365'
+          old = make_log('2026-09-17')
+          older = make_log('2025-12-01')
+
+          described_class.record(env_for('/'), 200, {})
+
+          expect(File).to exist(old)
+          expect(File).not_to exist(older)
+        end
+
+        it 'keeps everything when set to 0' do
+          ENV['V7CMS_REQUEST_LOG_DAYS'] = '0'
+          ancient = make_log('2001-01-01')
+
+          described_class.record(env_for('/'), 200, {})
+
+          expect(File).to exist(ancient)
+        end
+
+        it 'falls back to 30 and warns once per process for a bad value' do
+          ENV['V7CMS_REQUEST_LOG_DAYS'] = 'forever'
+          old = make_log('2026-01-01')
+
+          expect { described_class.record(env_for('/'), 200, {}) }.to output(include('V7CMS_REQUEST_LOG_DAYS')).to_stderr
+          expect(File).not_to exist(old)
+          expect { 3.times { described_class.retention_days } }.not_to output.to_stderr
+        end
+
+        it 'treats a negative number or a fraction as bad' do
+          %w[-5 1.5 10d].each do |value|
+            described_class.reset!
+            ENV['V7CMS_REQUEST_LOG_DAYS'] = value
+
+            expect { expect(described_class.retention_days).to eq(30) }.to output(include(value)).to_stderr
+          end
+        end
+      end
+
       it 'keeps the write-failure warning for write failures after a sweep problem' do
         make_log('2026-01-01')
         allow(File).to receive(:delete).and_raise(Errno::EACCES)

@@ -63,4 +63,59 @@ RSpec.describe 'v7cms:stats' do # rubocop:disable RSpec/DescribeClass
 
     expect { run_task }.to raise_error(SystemExit).and output(include('DAYS must be a whole number from 1 to 366')).to_stderr
   end
+
+  describe 'v7cms:stats:record' do
+    let(:history_path) { File.join(root, 'log', 'stats-history.tsv') }
+
+    def run_record
+      Rake::Task['v7cms:stats:record'].reenable
+      Rake::Task['v7cms:stats:record'].invoke
+    end
+
+    def write_access_log(date, count)
+      path = File.join(root, 'access.log')
+      line = %(1.2.3.4 - - [#{date.strftime('%d/%b/%Y')}:01:08:29 -0800] "GET / HTTP/2.0" 200 1 "-" "UA"\n)
+      File.write(path, line * count)
+      ENV['ACCESS_LOG'] = path
+    end
+
+    it 'saves yesterday by default and prints the rows and the file path' do
+      yesterday = Date.today - 1
+      File.write(File.join(root, 'log', "requests-#{yesterday}.log"), "#{yesterday}T10:00:00-08:00\tGET\t/health\t200\n")
+      write_access_log(yesterday, 4)
+
+      expect { run_record }.to output(include("#{yesterday}\t1\t4\t25.0\n", history_path)).to_stdout
+      expect(File.read(history_path)).to eq("date\treached_ruby\ttotal\tshare_percent\n#{yesterday}\t1\t4\t25.0\n")
+    end
+
+    it 'reads DATE and DAYS' do
+      ENV['DATE'] = '2026-12-25'
+      ENV['DAYS'] = '2'
+      File.write(File.join(root, 'log', 'requests-2026-12-24.log'), "x\tGET\t/a\t200\n")
+      ENV['ACCESS_LOG'] = root
+
+      expect { run_record }.to output(include("2026-12-24\t1\t\t")).to_stdout
+    end
+
+    it 'exits non-zero with a message for a bad DATE, DAYS or ACCESS_LOG' do
+      ENV['DATE'] = 'yesterday'
+      expect { run_record }.to raise_error(SystemExit).and output(include('DATE must look like')).to_stderr
+
+      ENV['DATE'] = nil
+      ENV['DAYS'] = '0'
+      expect { run_record }.to raise_error(SystemExit).and output(include('DAYS must be a whole number')).to_stderr
+
+      ENV['DAYS'] = nil
+      ENV['ACCESS_LOG'] = File.join(root, 'none.log')
+      expect { run_record }.to raise_error(SystemExit).and output(include(File.join(root, 'none.log'))).to_stderr
+    end
+
+    it 'exits non-zero with a clear message when the history file cannot be written' do
+      FileUtils.mkdir_p(history_path)
+      ENV['ACCESS_LOG'] = root
+
+      expect { run_record }.to raise_error(SystemExit) { |e| expect(e.status).to eq(1) }
+                           .and output(include('v7cms:stats:record', history_path)).to_stderr
+    end
+  end
 end

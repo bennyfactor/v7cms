@@ -30,6 +30,28 @@ RSpec.describe V7CMS::RequestStats do
     described_class.new(date: day, project_root: root, home: home, **)
   end
 
+  describe '#days' do
+    it 'gives each day as data: date, Ruby count (nil without a request log) and total (nil when unknown)' do
+      write_requests(day, [%w[GET /a 200], %w[GET /b 200]])
+      log = File.join(root, 'access.log')
+      File.write(log, access_line(day) * 4)
+
+      result = described_class.new(date: day, days: 2, access_log: log, project_root: root, home: home).days
+
+      expect(result.map(&:to_a)).to eq([[day - 1, nil, 0], [day, 2, 4]])
+    end
+
+    it 'counts once, so the report afterwards shows the same paths' do
+      write_requests(day, [%w[GET /a 200]])
+      instance = stats
+
+      instance.days
+      instance.days
+
+      expect(instance.report).to include('   1  GET /a')
+    end
+  end
+
   describe 'an access log that cannot be read' do
     it 'gives no share for a day when one of its files is corrupt, and names the file' do
       write_requests(day, [['GET', '/', 200]])

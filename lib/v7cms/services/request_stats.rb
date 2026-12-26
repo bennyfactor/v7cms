@@ -57,9 +57,20 @@ module V7CMS
       value.to_i
     end
 
+    # One Day per date of the period, counted once however often this is called.
+    def days
+      @days ||= @dates.map { |date| day_for(date) }
+    end
+
+    # More requests reached Ruby than the access log holds: the log is missing
+    # or has rotated away, so no share can be given.
+    def incomplete?(day)
+      day.ruby > day.total
+    end
+
     # The plain-text report.
     def report
-      days = @dates.map { |date| day_for(date) }
+      days = self.days
       out = days.map { |day| day_line(day) }
       out << total_line(days) if days.length > 1
       out << "#{@skipped} malformed access log #{@skipped == 1 ? 'line' : 'lines'} skipped" if @skipped.positive?
@@ -87,12 +98,6 @@ module V7CMS
     def unknown_reason(date)
       bad = unreadable_for(date)
       bad.empty? ? 'no access log found' : "could not read #{bad.join(', ')}"
-    end
-
-    # More requests reached Ruby than the access log holds: the log is missing
-    # or has rotated away, so no share can be given.
-    def incomplete?(day)
-      day.ruby > day.total
     end
 
     def total_line(days)
