@@ -7,7 +7,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><%= h(@title ? "#{@title} - #{@settings.site_title}" : @settings.site_title) %></title>
     <!-- Compiled Tailwind CSS utilities -->
-    <link rel="stylesheet" href="/css/output.css">
+    <link rel="stylesheet" href="/css/output.css?v=<%= V7CMS::VERSION %>">
     <% if params[:theme_preview] %>
     <!-- Inline theme CSS for live preview (overrides theme.css) -->
     <style>
@@ -17,7 +17,7 @@
     </style>
     <% else %>
     <!-- Theme CSS custom properties (regenerated when theme changes) -->
-    <link rel="stylesheet" href="/css/theme.css">
+    <link rel="stylesheet" href="/css/theme.css?v=<%= theme_css_version(@theme) %>">
     <% end %>
     <style>
       /* Apply theme variables to elements */

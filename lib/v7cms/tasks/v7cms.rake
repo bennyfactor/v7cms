@@ -612,6 +612,45 @@ namespace :v7cms do
     end
   end
 
+  # A RequestStats built from DATE, DAYS, ACCESS_LOG and the Site URL; shared by
+  # v7cms:stats and v7cms:stats:record.
+  request_stats_from_env = lambda do
+    date = ENV['DATE'].to_s.strip.empty? ? Date.today - 1 : V7CMS::RequestStats.parse_date(ENV.fetch('DATE'))
+    days = V7CMS::RequestStats.parse_days(ENV.fetch('DAYS', nil))
+    site_url = begin
+      V7CMS::Setting.configured_site_url
+    rescue StandardError
+      ''
+    end
+    V7CMS::RequestStats.new(date: date, days: days, access_log: ENV.fetch('ACCESS_LOG', nil), site_url: site_url)
+  end
+
+  desc 'Print how many requests reached Ruby (DATE=YYYY-MM-DD, DAYS=n, ACCESS_LOG=<file or directory>)'
+  task :stats do
+    require 'v7cms'
+
+    begin
+      puts request_stats_from_env.call.report
+    rescue V7CMS::RequestStats::Error => e
+      abort "v7cms:stats: #{e.message}"
+    end
+  end
+
+  namespace :stats do
+    desc 'Save the per-day figures of v7cms:stats to log/stats-history.tsv (DATE, DAYS, ACCESS_LOG as for v7cms:stats)'
+    task :record do
+      require 'v7cms'
+
+      begin
+        history = V7CMS::RequestHistory.new(stats: request_stats_from_env.call)
+        puts history.record
+        puts "History: #{history.path}"
+      rescue V7CMS::RequestStats::Error, V7CMS::RequestHistory::Error => e
+        abort "v7cms:stats:record: #{e.message}"
+      end
+    end
+  end
+
   desc 'Clean up expired content versions'
   task :cleanup_versions do
     require 'v7cms'

@@ -12,6 +12,15 @@ module V7CMS
       theme.respond_to?(:header_style) ? theme.header_style : 'default'
     end
 
+    # Cache-busting value for /css/theme.css: the gem version plus the theme's
+    # last change in milliseconds. The file is regenerated whenever the theme is
+    # saved, and so are the built pages, so a theme change reaches browsers at
+    # once without reading the file on every request.
+    def theme_css_version(theme = @theme)
+      stamp = theme.respond_to?(:updated_at) && theme.updated_at ? (theme.updated_at.to_f * 1000).to_i : 0
+      "#{V7CMS::VERSION}-#{stamp}"
+    end
+
     def theme_footer_style(theme)
       theme.respond_to?(:footer_style) ? theme.footer_style : 'default'
     end

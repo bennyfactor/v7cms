@@ -93,6 +93,10 @@ module V7CMS
     # need a session or token. Skipped in test; Sinatra's own built-in
     # protection (`set :protection`) applies separately in every environment.
     PROTECTION_OPTIONS = { except: [:session_hijacking, :remote_token, :authenticity_token] }.freeze
+    # Outermost of the app's own middleware, so rate-limit and protection
+    # answers are logged too. See V7CMS::RequestLog::Middleware.
+    use V7CMS::RequestLog::Middleware
+
     use Rack::Protection, **PROTECTION_OPTIONS unless ENV['RACK_ENV'] == 'test'
 
     # Rate limiting (disabled in test to avoid test pollution)
