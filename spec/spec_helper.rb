@@ -1,4 +1,7 @@
 ENV['RACK_ENV'] = 'test'
+# The suite must never write request logs into the repository; the request-log
+# specs switch it on for themselves and put this value back.
+ENV['V7CMS_REQUEST_LOG'] = 'off'
 
 require 'rack/test'
 require 'rspec'

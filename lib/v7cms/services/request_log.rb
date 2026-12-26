@@ -38,7 +38,7 @@ module V7CMS
         status, headers, body = @app.call(env)
         RequestLog.record(env, status, headers)
         [status, headers, body]
-      rescue Exception # rubocop:disable Lint/RescueException
+      rescue StandardError
         RequestLog.record(env, 500, {})
         raise
       end
@@ -97,8 +97,11 @@ module V7CMS
         "#{fields.join("\t")}\n"
       end
 
+      # PATH_INFO is what the app routes on. SCRIPT_NAME may be /index.fcgi
+      # behind the production rewrite, which is not part of the visitor's path.
       def request_path(env)
-        "#{env['SCRIPT_NAME']}#{env['PATH_INFO']}"
+        path = env['PATH_INFO'].to_s
+        path.empty? ? '/' : path
       end
 
       def handed_back?(headers)
@@ -126,18 +129,24 @@ module V7CMS
           true
         end
         prune(today) if run
-      rescue StandardError => e
-        warn_once(e)
       end
 
+      # A tidy-up problem is not a write failure: skip what cannot be swept and
+      # say nothing, so the warning stays for the log itself.
       def prune(today)
         cutoff = today - RETENTION_DAYS
-        Dir.children(directory).each do |name|
-          match = FILE_PATTERN.match(name)
-          next unless match && Date.strptime(match[1], '%Y-%m-%d') < cutoff
+        Dir.children(directory).each { |name| prune_file(name, cutoff) }
+      rescue SystemCallError
+        nil
+      end
 
-          File.delete(File.join(directory, name))
-        end
+      def prune_file(name, cutoff)
+        match = FILE_PATTERN.match(name)
+        return unless match && Date.strptime(match[1], '%Y-%m-%d') < cutoff
+
+        File.delete(File.join(directory, name))
+      rescue Date::Error, SystemCallError
+        nil
       end
 
       def warn_once(error)

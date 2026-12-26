@@ -50,6 +50,20 @@ RSpec.describe V7CMS::RequestLog do
       expect(lines.map { |l| l.split("\t")[1..] }).to eq([%w[GET /a 200], %w[POST /b 201]])
     end
 
+    it 'records the path the app routes on, not SCRIPT_NAME (FastCGI runs as /index.fcgi)' do
+      described_class.record(env_for('/posts/hello', 'SCRIPT_NAME' => '/index.fcgi'), 200, {})
+
+      expect(lines.first.split("\t")[2]).to eq('/posts/hello')
+    end
+
+    it 'records an empty PATH_INFO as /' do
+      env = env_for('/x')
+      env['PATH_INFO'] = ''
+      described_class.record(env, 200, {})
+
+      expect(lines.first.split("\t")[2]).to eq('/')
+    end
+
     it 'never records the query string, IP address, user agent, referrer or cookies' do
       env = env_for('/search?q=secret&token=abc', 'REMOTE_ADDR' => '203.0.113.9',
                                                   'HTTP_USER_AGENT' => 'Mozilla/9 Private',
@@ -218,6 +232,57 @@ RSpec.describe V7CMS::RequestLog do
         expect { described_class.record(env_for('/'), 200, {}) }.not_to raise_error
         expect(lines.length).to eq(1)
       end
+
+      it 'skips a file whose name looks like a log but is not a real date, and still sweeps the rest' do
+        impossible = make_log('2026-02-30')
+        old = make_log('2026-01-01')
+
+        expect { described_class.record(env_for('/'), 200, {}) }.not_to output.to_stderr
+        expect(File).to exist(impossible)
+        expect(File).not_to exist(old)
+        expect(lines.length).to eq(1)
+      end
+
+      it 'carries on past a file it cannot delete, without reporting a write failure' do
+        stuck = make_log('2026-01-01')
+        other = make_log('2026-01-02')
+        allow(File).to receive(:delete).and_wrap_original do |original, path|
+          raise Errno::EACCES if path == stuck
+
+          original.call(path)
+        end
+
+        expect { described_class.record(env_for('/'), 200, {}) }.not_to output.to_stderr
+        expect(File).to exist(stuck)
+        expect(File).not_to exist(other)
+      end
+
+      it 'keeps the write-failure warning for write failures after a sweep problem' do
+        make_log('2026-01-01')
+        allow(File).to receive(:delete).and_raise(Errno::EACCES)
+        described_class.record(env_for('/'), 200, {})
+        allow(File).to receive(:open).with(today_file, 'a').and_raise(Errno::EACCES)
+
+        expect { described_class.record(env_for('/'), 200, {}) }.to output(include('request log not written')).to_stderr
+      end
+    end
+  end
+
+  describe 'the middleware' do
+    let(:inner) { instance_double(Proc) }
+
+    it 'logs a request that raised as 500 and re-raises' do
+      allow(inner).to receive(:call).and_raise(StandardError, 'boom')
+
+      expect { V7CMS::RequestLog::Middleware.new(inner).call(env_for('/boom')) }.to raise_error(StandardError, 'boom')
+      expect(lines.first).to end_with("\t/boom\t500")
+    end
+
+    it 'lets an Interrupt through without a log line' do
+      allow(inner).to receive(:call).and_raise(Interrupt)
+
+      expect { V7CMS::RequestLog::Middleware.new(inner).call(env_for('/x')) }.to raise_error(Interrupt)
+      expect(File).not_to exist(today_file)
     end
   end
 
