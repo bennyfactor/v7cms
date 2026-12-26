@@ -11,15 +11,22 @@ module V7CMS
   module ResponsiveImagesHelper
     UPLOAD_PREFIX = '/upload/'
     # The layout's content column is Tailwind max-w-4xl (896px).
-    IMAGE_SIZES = '(max-width: 896px) 100vw, 896px'
+    CONTENT_WIDTH = 896
+    IMAGE_SIZES = "(max-width: #{CONTENT_WIDTH}px) 100vw, #{CONTENT_WIDTH}px".freeze
+    # The hero is a fixed-height box (h-64, h-80 from md: 320px) as wide as the
+    # column, so for a very wide image the height decides how many pixels are
+    # needed. At width / height above CONTENT_WIDTH / 320 the width copies would
+    # have to be enlarged to fill the box; such a hero keeps the original.
+    HERO_HEIGHT = 320
 
     # Matches, in document order, the things that decide whether an <img> is
-    # real markup: comments, and raw-text containers whose content is not
-    # markup, then <img> tags (with quoted values that may contain ">").
+    # real markup: comments, raw-text containers whose content is not markup,
+    # then every other start tag as a whole, including its quoted attribute
+    # values (which may hold ">" or text that looks like a tag).
     SCAN = %r{
       (?<skip><!--.*?(?:-->|\z)
         |<(?<raw>script|style|textarea|template)\b.*?(?:</\k<raw>\s*>|\z))
-      |(?<img><img\b(?:"[^"]*"|'[^']*'|[^>"'])*>)
+      |(?<tag><(?<name>[a-z][^\s/>]*)(?:"[^"]*"|'[^']*'|[^>"'])*+>)
     }imx
 
     # Returns the html with srcset, sizes, loading and decoding added to each
@@ -42,34 +49,40 @@ module V7CMS
       key = key_from_src(local_path(url, site_url))
       return unless key
 
-      srcset = srcset_for(key, original_widths([key])[key])
+      width, height = original_sizes([key])[key]
+      return unless width && height && width * HERO_HEIGHT <= height * CONTENT_WIDTH
+
+      srcset = srcset_for(key, width)
       { srcset: srcset, sizes: IMAGE_SIZES } if srcset
     end
 
     private
 
-    # [offset, text] of each <img> tag that is real markup. A stray quote in an
-    # unquoted value can make a match swallow later tags; such a match (one with
-    # a "<" after its first character) is not a single tag, so scanning resumes
-    # right after its "<img" instead.
+    # [offset, text] of each <img> tag that is real markup. Every other tag is
+    # consumed whole, so text inside its attributes is never looked at. A stray
+    # quote in an unquoted value of an <img> can make a match swallow later
+    # tags; such a match (one with a "<" after its first character) is not a
+    # single tag, so scanning resumes right after its "<img" instead.
     def image_tags(html)
       found = []
       pos = 0
       while (match = SCAN.match(html, pos))
-        text = match[:img]
-        stray = text&.index('<', 1)
+        text = match[:tag]
+        image = text && match[:name].casecmp?('img')
+        stray = image && text.index('<', 1)
         pos = stray ? match.begin(0) + 4 : match.end(0)
-        found << [match.begin(:img), text] if text && !stray
+        found << [match.begin(:tag), text] if image && !stray
       end
       found
     end
 
     def rewrite(html, candidates)
-      widths = original_widths(candidates.map(&:last).uniq)
+      sizes = original_sizes(candidates.map(&:last).uniq)
       out = html.dup
       candidates.reverse_each do |at, text, attrs, key|
-        srcset = srcset_for(key, widths[key])
-        out[at, text.length] = with_attributes(text, attrs, srcset) if srcset
+        width = sizes[key]&.first
+        srcset = width && srcset_for(key, width)
+        out[at, text.length] = with_attributes(text, attrs, srcset, sizes_for(width)) if srcset
       end
       out == html ? html : out
     end
@@ -84,8 +97,8 @@ module V7CMS
       [node.attribute_nodes.map { |a| a.name.downcase }, key] if key
     end
 
-    def with_attributes(text, present, srcset)
-      added = { 'srcset' => srcset, 'sizes' => IMAGE_SIZES, 'loading' => 'lazy', 'decoding' => 'async' }
+    def with_attributes(text, present, srcset, sizes)
+      added = { 'srcset' => srcset, 'sizes' => sizes, 'loading' => 'lazy', 'decoding' => 'async' }
       extra = added.except(*present).map { |name, value| %( #{name}="#{ERB::Util.html_escape(value)}") }.join
       tail = text[%r{\s*(?:(?<=["'\s])/)?>\z}]
       "#{text[0...-tail.length]}#{extra}#{tail}"
@@ -112,22 +125,41 @@ module V7CMS
       nil
     end
 
-    def original_widths(keys)
-      V7CMS::Asset.where(storage_key: keys).pluck(:storage_key, :width).to_h
+    # The sizes attribute describes the width the image is shown at: the column,
+    # or the original's own width when that is narrower (the browser would
+    # otherwise stretch a small image to the column).
+    def sizes_for(original_width)
+      shown = [CONTENT_WIDTH, original_width].min
+      "(max-width: #{shown}px) 100vw, #{shown}px"
+    end
+
+    # { storage key => [width, height] } of the originals as displayed. A size
+    # comes from the Asset record, and from the file when the record has none;
+    # one that is still unknown stays nil, and an image with an unknown width
+    # is left alone, because its natural width decides how it is shown.
+    def original_sizes(keys)
+      recorded = V7CMS::Asset.where(storage_key: keys).pluck(:storage_key, :width, :height).to_h { |key, w, h| [key, [w, h]] }
+      keys.to_h do |key|
+        size = recorded[key] || [nil, nil]
+        size = file_size(key).zip(size).map { |from_file, from_record| from_record || from_file } unless size.all?
+        [key, size]
+      end
+    end
+
+    def file_size(key)
+      V7CMS::ImageVariants.dimensions(File.join(V7CMS::Asset.storage_adapter.base_path, key)) || [nil, nil]
     end
 
     # A srcset makes a browser ignore src, so it must never leave the original
-    # out of reach. With a known original width every width narrower than it
-    # must exist; without one, the copies that exist must run up from the
-    # smallest with no gap, and nothing else is added.
+    # out of reach: every width narrower than the original must exist.
     def srcset_for(key, original_width)
       copies = V7CMS::ImageVariants.existing(key)
       widths = V7CMS::ImageVariants::WIDTHS
-      sizes = original_width ? widths.select { |_, w| original_width > w }.keys : widths.keys.select { |size| copies[size] }
-      return unless usable_run?(sizes, copies, original_width)
+      sizes = widths.select { |_, w| original_width > w }.keys
+      return unless usable_run?(sizes, copies)
 
       entries = sizes.map { |size| "#{encode_upload_url(copies[size])} #{widths[size]}w" }
-      entries << "#{encode_upload_url(UPLOAD_PREFIX + key)} #{original_width}w" if original_width && original_width <= widths.values.max
+      entries << "#{encode_upload_url(UPLOAD_PREFIX + key)} #{original_width}w" if original_width <= widths.values.max
       entries.join(', ')
     rescue StandardError => e
       # One image that cannot be looked at must not fail the whole page.
@@ -135,10 +167,8 @@ module V7CMS
       nil
     end
 
-    def usable_run?(sizes, copies, original_width)
-      return false if sizes.empty? || !sizes.all? { |size| copies[size] }
-
-      original_width || sizes == V7CMS::ImageVariants::WIDTHS.keys.first(sizes.size)
+    def usable_run?(sizes, copies)
+      sizes.any? && sizes.all? { |size| copies[size] }
     end
 
     def encode_upload_url(path)

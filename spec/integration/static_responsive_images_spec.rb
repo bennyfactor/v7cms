@@ -138,7 +138,7 @@ RSpec.describe 'Responsive images in built pages', type: :request do
     let(:js) { File.read(File.expand_path('../../lib/v7cms/public/js/admin.js', __dir__)) }
 
     it 'uses the square copy when there is one, else the original, with no resize query string' do
-      expect(html).not_to match(/asset\.url \+ '\?/)
+      expect(html).not_to include("asset.url + '?")
       expect(html.scan('<img :src="thumbUrl(asset)"').size).to eq(2)
       expect(js).to match(/thumbUrl\(asset\) \{.*?const sq = asset\.variants && asset\.variants\.sq320;\s+if \(!sq\) return asset\.url;/m)
     end
