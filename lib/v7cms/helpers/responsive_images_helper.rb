@@ -18,6 +18,9 @@ module V7CMS
     # needed. At width / height above CONTENT_WIDTH / 320 the width copies would
     # have to be enlarged to fill the box; such a hero keeps the original.
     HERO_HEIGHT = 320
+    # Below Tailwind's md breakpoint (768px) the box is h-64, 256px tall.
+    HERO_HEIGHT_SMALL = 256
+    MD_BREAKPOINT = 768
 
     # Matches, in document order, the things that decide whether an <img> is
     # real markup: comments, raw-text containers whose content is not markup,
@@ -25,7 +28,7 @@ module V7CMS
     # values (which may hold ">" or text that looks like a tag).
     SCAN = %r{
       (?<skip><!--.*?(?:-->|\z)
-        |<(?<raw>script|style|textarea|template)\b.*?(?:</\k<raw>\s*>|\z))
+        |<(?<raw>script|style|textarea|template)\b(?:"[^"]*"|'[^']*'|[^>"'])*+>.*?(?:</\k<raw>\s*>|\z))
       |(?<tag><(?<name>[a-z][^\s/>]*)(?:"[^"]*"|'[^']*'|[^>"'])*+>)
     }imx
 
@@ -53,10 +56,21 @@ module V7CMS
       return unless width && height && width * HERO_HEIGHT <= height * CONTENT_WIDTH
 
       srcset = srcset_for(key, width)
-      { srcset: srcset, sizes: IMAGE_SIZES } if srcset
+      { srcset: srcset, sizes: hero_sizes(width, height) } if srcset
     end
 
     private
+
+    # The box is object-cover and as wide as the column (at most CONTENT_WIDTH),
+    # so to fill it the image must be as wide as the box and as wide as the
+    # box's height scaled by the image's proportions. a and b are that second
+    # figure at the small and the md box height.
+    def hero_sizes(width, height)
+      a = (HERO_HEIGHT_SMALL * width.to_f / height).ceil
+      b = (HERO_HEIGHT * width.to_f / height).ceil
+      "(max-width: #{MD_BREAKPOINT - 1}px) max(100vw, #{a}px), (max-width: #{CONTENT_WIDTH}px) max(100vw, #{b}px), " \
+        "max(#{CONTENT_WIDTH}px, #{b}px)"
+    end
 
     # [offset, text] of each <img> tag that is real markup. Every other tag is
     # consumed whole, so text inside its attributes is never looked at. A stray

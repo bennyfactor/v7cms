@@ -40,6 +40,12 @@ RSpec.describe V7CMS::ResponsiveImagesHelper do
                          width: width, height: 900)
   end
 
+  # The hero box is 256px tall below md (768px) and 320px from it; A and B are
+  # the widths an image needs to cover it at each height.
+  def hero_sizes(small, large)
+    "(max-width: 767px) max(100vw, #{small}px), (max-width: 896px) max(100vw, #{large}px), max(896px, #{large}px)"
+  end
+
   def img(html)
     Nokogiri::HTML.fragment(html).at('img')
   end
@@ -348,6 +354,14 @@ RSpec.describe V7CMS::ResponsiveImagesHelper do
         expect(changed(html)).to equal(html)
       end
 
+      %w[script style textarea template].each do |name|
+        it "leaves alone an img in a quoted attribute of the opening #{name} tag, closing tag included" do
+          html = %(<#{name} data-example="</#{name}><img src='/upload/#{key}'>">console.log(1);</#{name}>)
+
+          expect(changed(html)).to equal(html)
+        end
+      end
+
       it 'still changes an image that follows a comment or script' do
         html = "<!-- #{img_tag} --><script>1</script>#{img_tag}"
 
@@ -402,7 +416,7 @@ RSpec.describe V7CMS::ResponsiveImagesHelper do
       create_asset
       touch_widths
 
-      expect(host.responsive_srcset("/upload/#{key}")).to eq(srcset: widths_srcset, sizes: sizes_attr)
+      expect(host.responsive_srcset("/upload/#{key}")).to eq(srcset: widths_srcset, sizes: hero_sizes(456, 569))
     end
 
     it 'treats an absolute url on this site as a local upload' do
@@ -410,7 +424,7 @@ RSpec.describe V7CMS::ResponsiveImagesHelper do
       touch_widths
 
       expect(host.responsive_srcset("https://example.com/upload/#{key}", site_url: 'https://example.com/'))
-        .to eq(srcset: widths_srcset, sizes: sizes_attr)
+        .to eq(srcset: widths_srcset, sizes: hero_sizes(456, 569))
       expect(host.responsive_srcset("https://other.test/upload/#{key}", site_url: 'https://example.com')).to be_nil
     end
 
@@ -431,7 +445,16 @@ RSpec.describe V7CMS::ResponsiveImagesHelper do
         hero_asset(2800, 1000)
         touch_widths
 
-        expect(host.responsive_srcset("/upload/#{key}")).to eq(srcset: widths_srcset, sizes: sizes_attr)
+        expect(host.responsive_srcset("/upload/#{key}")).to eq(srcset: widths_srcset, sizes: hero_sizes(717, 896))
+        expect(hero_sizes(717, 896)).to eq('(max-width: 767px) max(100vw, 717px), (max-width: 896px) max(100vw, 896px), max(896px, 896px)')
+      end
+
+      it 'sizes a 1600 x 1200 hero for the height of the box at each breakpoint' do
+        hero_asset(1600, 1200)
+        touch_widths
+
+        expect(host.responsive_srcset("/upload/#{key}")[:sizes])
+          .to eq('(max-width: 767px) max(100vw, 342px), (max-width: 896px) max(100vw, 427px), max(896px, 427px)')
       end
 
       it 'keeps the original, with no srcset, when it is wider than 2.8 times its height' do
