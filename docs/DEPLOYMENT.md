@@ -359,7 +359,9 @@ RACK_ENV=production bundle exec rake v7cms:stats                       # yesterd
 RACK_ENV=production DATE=2026-12-25 DAYS=7 bundle exec rake v7cms:stats  # seven days ending on that date
 ```
 
-It prints, per day, `reached Ruby N of M requests (P%)` (N from the request log, M from Apache's access log), then the ten paths that reached Ruby most often, with numeric ids shown as `:id`. On DreamHost the access logs are found in `~/logs/<domain>/https/` from the Site URL; pass `ACCESS_LOG=<file or directory>` otherwise. Without an access log the Ruby counts are still printed and the total is reported as unknown. The share should be small and stay small: a path that keeps appearing near the top is a candidate for being built as a file.
+It prints, per day, `reached Ruby N of M requests (P%)` (N from the request log, M from Apache's access log), then the ten paths that reached Ruby most often, with numeric ids shown as `:id` for `/api/` paths (a number elsewhere, such as a post slug, is shown as it is). On DreamHost the access logs are found in `~/logs/<domain>/https/` from the Site URL; pass `ACCESS_LOG=<file or directory>` otherwise. Without an access log the Ruby counts are still printed and the total is reported as unknown. The share should be small and stay small: a path that keeps appearing near the top is a candidate for being built as a file.
+
+Both logs cut the day at the server's local time, so run `rake v7cms:stats` on the server (or with the same `TZ`). The default day is yesterday, because today's log is still being written. Apache rotates its log at about 01:00, so a day's lines are spread over the previous day's file, its own file and the undated `access.log`; the task reads all of them (never the numbered `access.log.0` copies) and counts each line by its own timestamp. If more requests reached Ruby than the access log holds for a day, the task says the access log looks incomplete instead of printing a share. The request log also records a logged-in admin's requests, including previews of unpublished posts by slug.
 
 ---
 

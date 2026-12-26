@@ -17,6 +17,8 @@ module V7CMS
     # The stamp is in the server's local time, and so is the request log's day.
     ACCESS_LINE = %r{\A\S+ \S+ \S+ \[(\d{2})/([A-Za-z]{3})/(\d{4}):\d{2}:\d{2}:\d{2} [+-]\d{4}\] "}
     ID_SEGMENT = %r{/\d+(?=/|\z)}
+    MAX_DAYS = 366
+    HOSTNAME = /\A[a-z0-9-]+(\.[a-z0-9-]+)*\z/
 
     Day = Struct.new(:date, :ruby, :total) # nil ruby: no request log; nil total: unknown
 
@@ -25,14 +27,15 @@ module V7CMS
     # date: the last day of the period; days: how many days end on it.
     # access_log: a file or a directory, else looked for from site_url.
     def initialize(date:, days: 1, access_log: nil, site_url: '', project_root: V7CMS.project_root, home: Dir.home) # rubocop:disable Metrics/ParameterLists
-      raise Error, 'DAYS must be a whole number of 1 or more' unless days.is_a?(Integer) && days >= 1
+      raise Error, "DAYS must be a whole number from 1 to #{MAX_DAYS}" unless days.is_a?(Integer) && days.between?(1, MAX_DAYS)
 
       @dates = Array.new(days) { |i| date - (days - 1 - i) }
       @project_root = project_root
-      @access_log = access_log.to_s.strip.empty? ? nil : access_log
+      @access_log = explicit_access_log(access_log)
       @search_dirs = search_dirs(site_url.to_s, home)
       @skipped = 0
       @file_counts = {}
+      @files_by_date = {}
       @paths = Hash.new(0)
     end
 
@@ -45,9 +48,12 @@ module V7CMS
 
     def self.parse_days(text)
       return 1 if text.to_s.strip.empty?
-      raise Error, "DAYS must be a whole number of 1 or more (got #{text.inspect})" unless text.to_s.strip.match?(/\A\d+\z/)
 
-      text.to_i
+      value = text.to_s.strip
+      ok = value.match?(/\A\d+\z/) && value.to_i.between?(1, MAX_DAYS)
+      raise Error, "DAYS must be a whole number from 1 to #{MAX_DAYS} (got #{text.inspect})" unless ok
+
+      value.to_i
     end
 
     # The plain-text report.
@@ -72,11 +78,19 @@ module V7CMS
       return "#{stamp}  no request log for this day (#{relative_log_path(day.date)} not found)" if day.ruby.nil?
       return "#{stamp}  reached Ruby #{day.ruby} requests (total unknown: no access log found)" if day.total.nil?
 
+      return "#{stamp}  reached Ruby #{day.ruby} of #{day.total} requests (the access log looks incomplete for this day)" if incomplete?(day)
+
       "#{stamp}  reached Ruby #{day.ruby} of #{day.total} requests#{percent(day.ruby, day.total)}"
     end
 
+    # More requests reached Ruby than the access log holds: the log is missing
+    # or has rotated away, so no share can be given.
+    def incomplete?(day)
+      day.ruby > day.total
+    end
+
     def total_line(days)
-      both = days.select { |day| day.ruby && day.total }
+      both = days.select { |day| day.ruby && day.total && !incomplete?(day) }
       ruby = both.sum(&:ruby)
       total = both.sum(&:total)
       suffix = both.length == days.length ? '' : " (days with both logs: #{both.length} of #{days.length})"
@@ -113,7 +127,7 @@ module V7CMS
 
       count = 0
       File.foreach(path, mode: 'rb') do |line|
-        fields = line.chomp.split("\t")
+        fields = line.chomp.split("\t").map { |field| field.dup.force_encoding(Encoding::UTF_8).scrub('?') }
         next if fields.length < 4
 
         count += 1
@@ -124,54 +138,86 @@ module V7CMS
       nil
     end
 
+    # Numeric ids under /api/ are one route; elsewhere a number is a real slug.
     def collapse(path)
-      path.gsub(ID_SEGMENT, '/:id')
+      path.start_with?('/api/') ? path.gsub(ID_SEGMENT, '/:id') : path
     end
 
     # ---- access log -------------------------------------------------------
 
+    def explicit_access_log(value)
+      return nil if value.to_s.strip.empty?
+
+      path = File.expand_path(value.to_s.strip)
+      raise Error, "ACCESS_LOG #{path} is not an existing file or directory" unless File.file?(path) || File.directory?(path)
+
+      path
+    end
+
     def search_dirs(site_url, home)
       host = begin
-        URI.parse(site_url).host
+        URI.parse(site_url).host.to_s.downcase
       rescue URI::InvalidURIError
-        nil
+        ''
       end
-      return [] if host.to_s.empty?
+      return [] unless host.match?(HOSTNAME)
 
       [host, host.delete_prefix('www.')].uniq.map { |name| File.join(home, 'logs', name, 'https') }
     end
 
+    # The total for a date: its lines across every file that can hold some.
+    # Nil when there is no such file, or none could be read.
     def count_total(date)
-      path = access_log_for(date)
-      return nil unless path
-
-      counts = (@file_counts[path] ||= scan(path))
-      counts[date]
+      files = (@files_by_date[date] ||= access_logs_for(date))
+      counts = files.filter_map { |file| (@file_counts[file[:id]] ||= scan(file[:path]))[date] }
+      files.empty? || counts.empty? ? nil : counts.sum
     end
 
-    def access_log_for(date)
-      candidates = @access_log ? [File.expand_path(@access_log)] : @search_dirs
+    def access_logs_for(date)
+      candidates = @access_log ? [@access_log] : @search_dirs
       candidates.each do |candidate|
-        return candidate if File.file?(candidate)
+        return [file_entry(candidate)].compact if File.file?(candidate)
         next unless File.directory?(candidate)
 
-        found = log_in_directory(candidate, date)
-        return found if found
+        found = log_files_in(candidate, date)
+        return found unless found.empty?
       end
+      []
+    end
+
+    # Rotation happens about 01:00 local time, so a day's lines are in the
+    # previous day's file (its first hour), its own, and the undated access.log
+    # (today). Numbered names such as access.log.0 only repeat a dated file.
+    def log_files_in(dir, date)
+      names = [-1, 0, 1].filter_map { |offset| dated_name(dir, date + offset) }
+      names << File.join(dir, 'access.log')
+      entries = names.filter_map { |path| file_entry(path) }
+      entries.uniq { |entry| entry[:id] }
+    end
+
+    def dated_name(dir, date)
+      base = File.join(dir, "access.log.#{date.strftime('%Y-%m-%d')}")
+      [base, "#{base}.gz"].find { |path| File.file?(path) }
+    end
+
+    # Identity by device and inode, so a symlink or hard link counts once.
+    def file_entry(path)
+      return nil unless File.file?(path)
+
+      stat = File.stat(path)
+      { path: path, id: [stat.dev, stat.ino] }
+    rescue SystemCallError
       nil
     end
 
-    def log_in_directory(dir, date)
-      stamp = date.strftime('%Y-%m-%d')
-      %W[access.log.#{stamp} access.log.#{stamp}.gz access.log].map { |name| File.join(dir, name) }.find { |p| File.file?(p) }
-    end
-
     # One pass over a file, counting lines for every day of the period by each
-    # line's own timestamp. Unreadable files count as no access log.
+    # line's own timestamp. Unreadable files count as no access log. Lines are
+    # read as bytes, so a bad byte sequence is a malformed line, not an error.
     def scan(path)
       counts = Hash.new(0)
       wanted = @dates.to_h { |date| [date, true] }
       each_line(path) do |line|
+        line = line.b
         next if line.strip.empty?
 
         date = line_date(line)
@@ -187,10 +233,12 @@ module V7CMS
     end
 
     def each_line(path, &)
-      if path.end_with?('.gz')
-        Zlib::GzipReader.open(path) { |gz| gz.each_line(&) }
-      else
-        File.foreach(path, mode: 'rb', &)
+      File.open(path, 'rb') do |file|
+        if path.end_with?('.gz')
+          Zlib::GzipReader.new(file).each_line(&)
+        else
+          file.each_line(&)
+        end
       end
     end
 
