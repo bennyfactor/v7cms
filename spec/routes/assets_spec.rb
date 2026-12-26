@@ -165,6 +165,26 @@ RSpec.describe 'Assets API', type: :request do
       expect(body['updated_at']).to match(/\A\d{4}-\d\d-\d\dT/)
     end
 
+    it 'writes both coordinates even when only one differs from the row it loaded' do
+      allow(V7CMS::ImageVariants).to receive(:remake_square).and_return([])
+      asset.update!(focal_x: 0.5, focal_y: 0.5)
+      # Another request clears the point after this one has loaded the row.
+      cleared = false
+      allow(V7CMS::Asset).to receive(:find_by).and_wrap_original do |find, *args, **opts|
+        record = find.call(*args, **opts)
+        if record && opts.key?(:id) && !cleared
+          cleared = true
+          V7CMS::Asset.where(id: record.id).update_all(focal_x: nil, focal_y: nil)
+        end
+        record
+      end
+
+      put_asset(focal_x: 0.25, focal_y: 0.5)
+
+      expect(last_response.status).to eq(200)
+      expect(asset.reload.attributes.values_at('focal_x', 'focal_y')).to eq([0.25, 0.5])
+    end
+
     it 'saves a focal point and returns it' do
       allow(V7CMS::ImageVariants).to receive(:remake_square).and_return([])
       put_asset(focal_x: 0.25, focal_y: 0.75)

@@ -1809,6 +1809,14 @@ module V7CMS
         end
 
         asset.focal_x, asset.focal_y = values
+        focal_changed = asset.focal_x_changed? || asset.focal_y_changed?
+        # The two coordinates are always written together. Writing only the
+        # one that differs from the loaded row could pair it with a value
+        # another request stored meanwhile, leaving one of them null.
+        if focal_changed
+          asset.focal_x_will_change!
+          asset.focal_y_will_change!
+        end
       end
       asset.alt_text = data['alt_text'] if data.key?('alt_text')
 
@@ -1818,7 +1826,7 @@ module V7CMS
 
       # Remake when the point changed, and also when it was only sent again but
       # the square is missing (an earlier remake may have failed).
-      if focal_given && (asset.saved_change_to_focal_x? || asset.saved_change_to_focal_y? ||
+      if focal_given && (focal_changed ||
                          !V7CMS::ImageVariants.existing(asset.storage_key).key?(V7CMS::ImageVariants::SQUARE.keys.first))
         begin
           V7CMS::ImageVariants.remake_square(asset.storage_key, content_type: asset.content_type, focal: asset.focal)
