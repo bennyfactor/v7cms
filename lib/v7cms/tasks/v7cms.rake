@@ -612,6 +612,24 @@ namespace :v7cms do
     end
   end
 
+  desc 'Print how many requests reached Ruby (DATE=YYYY-MM-DD, DAYS=n, ACCESS_LOG=<file or directory>)'
+  task :stats do
+    require 'v7cms'
+
+    begin
+      date = ENV['DATE'].to_s.strip.empty? ? Date.today - 1 : V7CMS::RequestStats.parse_date(ENV.fetch('DATE'))
+      days = V7CMS::RequestStats.parse_days(ENV.fetch('DAYS', nil))
+      site_url = begin
+        V7CMS::Setting.configured_site_url
+      rescue StandardError
+        ''
+      end
+      puts V7CMS::RequestStats.new(date: date, days: days, access_log: ENV.fetch('ACCESS_LOG', nil), site_url: site_url).report
+    rescue V7CMS::RequestStats::Error => e
+      abort "v7cms:stats: #{e.message}"
+    end
+  end
+
   desc 'Clean up expired content versions'
   task :cleanup_versions do
     require 'v7cms'
