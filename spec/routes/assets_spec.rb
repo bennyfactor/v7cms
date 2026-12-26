@@ -156,6 +156,63 @@ RSpec.describe 'Assets API', type: :request do
     ensure
       tempfile&.close!
     end
+
+    context 'with a real image' do
+      let(:image_path) { File.join(upload_dir, 'source.jpg') }
+
+      before do
+        skip 'ImageMagick not available' unless V7CMS::ImageVariants.available?
+        login_as(admin_user)
+        MiniMagick::Tool::Convert.new do |c|
+          c.size '1600x900'
+          c << 'gradient:red-blue'
+          c << image_path
+        end
+      end
+
+      def upload_image
+        post '/api/assets', file: Rack::Test::UploadedFile.new(image_path, 'image/jpeg', true, original_filename: 'big.jpg')
+        JSON.parse(last_response.body)
+      end
+
+      it 'includes variants in the response and writes them under _sized' do
+        body = upload_image
+        expect(last_response.status).to eq(201)
+        expect(body['variants'].keys).to contain_exactly('w480', 'w960', 'w1280', 'sq320')
+        expect(body['variants']['w480']).to eq("/upload/_sized/w480/#{body['url'].delete_prefix('/upload/')}")
+        expect(File.file?(File.join(upload_dir, body['variants']['w480'].delete_prefix('/upload/')))).to be(true)
+      end
+
+      it 'still answers 201 with empty variants when copies cannot be made' do
+        allow(ImageProcessing::MiniMagick).to receive(:source).and_raise(StandardError, 'boom')
+        body = nil
+        expect { body = upload_image }.to output(/boom/).to_stderr
+        expect(last_response.status).to eq(201)
+        expect(body['variants']).to eq({})
+      end
+
+      it 'deletes the copies with the asset' do
+        body = upload_image
+        copy = File.join(upload_dir, body['variants']['w480'].delete_prefix('/upload/'))
+        expect(File.file?(copy)).to be(true)
+
+        delete "/api/assets/#{body['id']}"
+        expect(last_response).to be_ok
+        expect(File.exist?(copy)).to be(false)
+        expect(Dir.children(File.join(upload_dir, '_sized'))).to eq([])
+      end
+    end
+
+    it 'returns empty variants for a non-image upload' do
+      login_as(admin_user)
+      pdf = Tempfile.new(['doc', '.pdf'])
+      pdf.write('%PDF-1.4')
+      pdf.rewind
+      post '/api/assets', file: Rack::Test::UploadedFile.new(pdf.path, 'application/pdf')
+      expect(JSON.parse(last_response.body)['variants']).to eq({})
+    ensure
+      pdf&.close!
+    end
   end
 
   describe 'GET /upload/*' do
@@ -182,6 +239,40 @@ RSpec.describe 'Assets API', type: :request do
     it 'returns 404 for non-existent file' do
       get '/upload/2025/12/nonexistent.txt'
       expect(last_response.status).to eq(404)
+    end
+
+    it 'serves sized copies' do
+      FileUtils.mkdir_p(File.join(temp_dir, '_sized/w480/2025/12'))
+      File.binwrite(File.join(temp_dir, '_sized/w480/2025/12/test.jpg'), 'copy')
+
+      get '/upload/_sized/w480/2025/12/test.jpg'
+      expect(last_response).to be_ok
+      expect(last_response.body).to eq('copy')
+    end
+
+    it 'ignores resize query parameters and returns the original bytes' do
+      FileUtils.mkdir_p(File.join(temp_dir, '2025/12'))
+      File.binwrite(File.join(temp_dir, '2025/12/test.jpg'), 'original bytes')
+
+      get '/upload/2025/12/test.jpg', w: 200, h: 200, fit: 'crop'
+      expect(last_response.body).to eq('original bytes')
+      expect(Dir.exist?(File.join(temp_dir, '.cache'))).to be(false)
+    end
+
+    it 'returns 404 for a directory' do
+      FileUtils.mkdir_p(File.join(temp_dir, '2025/12'))
+      get '/upload/2025/12'
+      expect(last_response.status).to eq(404)
+    end
+
+    it 'returns 404 for a path that escapes the upload directory' do
+      File.write(File.join(File.dirname(temp_dir), 'secret-v7cms.txt'), 'secret')
+      get '/upload/%2e%2e/secret-v7cms.txt'
+      expect(last_response.status).to eq(404)
+      get '/upload/../secret-v7cms.txt'
+      expect(last_response.status).to eq(404)
+    ensure
+      FileUtils.rm_f(File.join(File.dirname(temp_dir), 'secret-v7cms.txt'))
     end
 
     it 'sets correct content type for images' do

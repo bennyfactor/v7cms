@@ -40,6 +40,13 @@ module V7CMS
       "/upload/#{storage_key}"
     end
 
+    # Sized copies on disk, as { 'w480' => '/upload/_sized/w480/...' }.
+    def variants
+      return {} unless image?
+
+      V7CMS::ImageVariants.existing(storage_key)
+    end
+
     def file_type_category
       case content_type
       when /\Aimage\//

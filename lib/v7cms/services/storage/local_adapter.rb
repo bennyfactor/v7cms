@@ -13,6 +13,8 @@ module V7CMS
       end
 
       def store(file, key)
+        raise ArgumentError, "Reserved storage key: #{key}" if reserved_key?(key)
+
         path = File.join(@base_path, key)
         FileUtils.mkdir_p(File.dirname(path))
 
@@ -75,6 +77,11 @@ module V7CMS
       end
 
       private
+
+      # Sized copies and the old resize cache are not assets.
+      def reserved_key?(key)
+        key.to_s.start_with?("#{V7CMS::ImageVariants::DIR}/", '.cache/')
+      end
 
       def default_base_path
         if defined?(V7CMS) && V7CMS.respond_to?(:project_root)

@@ -45,7 +45,7 @@ v7cms/
 │       │   ├── form_renderer.rb    # Public form HTML rendering
 │       │   ├── gravatar_service.rb # Gravatar URL generation
 │       │   ├── htaccess_generator.rb # Apache .htaccess generation
-│       │   ├── image_transformer.rb  # Image resize/crop (optional)
+│       │   ├── image_variants.rb     # Pre-made sized copies in upload/_sized (optional, ImageMagick)
 │       │   ├── static_site.rb      # Static site builder (build_all, build paths)
 │       │   ├── static_site/        # Change map, manifest, renderer, writer
 │       │   ├── storage/            # File storage adapters
@@ -107,6 +107,10 @@ Custom layouts can be added at `views/layouts/homepage/_name.erb`. A layout that
 6. **Auth routes** — `/auth/*` OmniAuth OAuth flows
 7. **Admin panel** — `/admin/` serves the Alpine.js SPA
 8. **404 handler** — checks redirects again, then serves custom error page or ERB template
+
+### Sized copies of uploads
+
+When ImageMagick is installed, uploading a JPEG, PNG or WebP also writes `w480`, `w960`, `w1280` (width, never upscaled) and `sq320` (centre-cropped square) copies to `upload/_sized/<size>/<storage_key>`; originals are never touched. `rake v7cms:images:resize` backfills existing uploads (`FORCE=1` remakes all) and rebuilds the static site. The `/upload/*` route only serves existing files and ignores query parameters.
 
 ## Static Site Builds
 

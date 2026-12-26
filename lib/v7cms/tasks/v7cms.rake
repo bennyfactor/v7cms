@@ -521,7 +521,7 @@ namespace :v7cms do
 
     Dir.glob(File.join(upload_dir, '**', '*')).each do |file_path|
       next if File.directory?(file_path)
-      next if file_path.include?('/.cache/')
+      next if file_path.include?('/.cache/') || file_path.include?("/#{V7CMS::ImageVariants::DIR}/")
 
       storage_key = file_path.sub("#{upload_dir}/", '')
       ext = File.extname(file_path).downcase
@@ -586,6 +586,23 @@ namespace :v7cms do
     puts "  Imported: #{imported}"
     puts "  Skipped: #{skipped}"
     puts "  Errors: #{errors}"
+  end
+
+  namespace :images do
+    desc 'Make missing sized copies of every uploaded image (FORCE=1 remakes all), then rebuild the static site'
+    task :resize do
+      require 'v7cms'
+
+      unless V7CMS::ImageVariants.available?
+        puts 'ImageMagick is not available; no sized copies were made'
+        exit 1
+      end
+
+      counts = V7CMS::ImageVariants.backfill(force: %w[1 true].include?(ENV['FORCE'].to_s))
+      puts "#{counts[:looked_at]} images looked at, #{counts[:made]} copies made, " \
+           "#{counts[:skipped]} skipped (ineligible), #{counts[:failed]} failed"
+      abort 'Static build finished with failures' if counts[:made].positive? && !static_build.call
+    end
   end
 
   desc 'Clean up expired content versions'

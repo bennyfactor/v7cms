@@ -1576,35 +1576,14 @@ module V7CMS
     # Upload File Serving Route
     # ============================================================================
 
-    # GET /upload/* - Serve uploaded files with optional transformations
+    # GET /upload/* - Serve an existing file under the upload directory
+    # (originals and sized copies in development; Apache serves them directly)
     get '/upload/*' do
-      path = params[:splat].first
-      adapter = V7CMS::Asset.storage_adapter
+      path = params[:splat].first.to_s
+      base = File.expand_path(V7CMS::Asset.storage_adapter.base_path)
+      file_path = File.expand_path(path, base)
 
-      # Check if file exists
-      unless adapter.exists?(path)
-        halt 404, 'File not found'
-      end
-
-      # Parse transform params
-      transform_params = V7CMS::ImageTransformer.parse_params(params)
-      cache_key = V7CMS::ImageTransformer.cache_key(transform_params)
-
-      file_path = File.join(adapter.base_path, path)
-
-      # If transforms requested and available, try to serve/create cached version
-      if cache_key && V7CMS::ImageTransformer.available?
-        cache_dir = File.join(adapter.base_path, '.cache', cache_key)
-        cached_path = File.join(cache_dir, path)
-
-        unless File.exist?(cached_path)
-          V7CMS::ImageTransformer.transform(file_path, transform_params, cached_path)
-        end
-
-        if File.exist?(cached_path)
-          file_path = cached_path
-        end
-      end
+      halt 404, 'File not found' unless file_path.start_with?("#{base}/") && File.file?(file_path)
 
       # Determine content type
       ext = File.extname(path).downcase
@@ -1647,14 +1626,15 @@ module V7CMS
         alt_text: asset.alt_text,
         type: asset.file_type_category,
         created_at: asset.created_at.iso8601,
-        uploaded_by: asset.uploaded_by&.name
+        uploaded_by: asset.uploaded_by&.name,
+        variants: asset.variants
       }
     end
 
     # GET /api/assets/capabilities - Check asset system capabilities
     get '/api/assets/capabilities' do
       json({
-        image_processing: V7CMS::ImageTransformer.available?,
+        image_processing: V7CMS::ImageVariants.available?,
         max_upload_size: V7CMS::Setting.instance.max_upload_size
       })
     end
@@ -1776,6 +1756,10 @@ module V7CMS
         uploaded_by: current_user
       )
 
+      if V7CMS::ImageVariants.eligible?(content_type)
+        V7CMS::ImageVariants.generate(storage_key, content_type: content_type, width: width, height: height)
+      end
+
       status 201
       json(asset_json(asset))
     end
@@ -1807,6 +1791,7 @@ module V7CMS
       # Delete file from storage
       adapter = V7CMS::Asset.storage_adapter
       adapter.delete(asset.storage_key)
+      V7CMS::ImageVariants.delete(asset.storage_key)
 
       # Delete database record
       asset.destroy!

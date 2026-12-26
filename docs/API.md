@@ -132,10 +132,10 @@ All authenticated endpoints require an active session (via OAuth login).
 | `GET` | `/api/assets/capabilities` | No | Check image processing support and max upload size |
 | `GET` | `/api/assets` | No | List assets (paginated, filterable by type/search) |
 | `GET` | `/api/assets/:id` | No | Get single asset |
-| `POST` | `/api/assets` | Yes | Upload new asset (multipart form) |
+| `POST` | `/api/assets` | Yes | Upload new asset (multipart form); JPEG/PNG/WebP uploads also get sized copies, listed in the response as `variants` |
 | `PUT` | `/api/assets/:id` | Yes | Update asset metadata (alt_text) |
 | `DELETE` | `/api/assets/:id` | Yes | Delete asset and file |
-| `GET` | `/upload/*` | No | Serve uploaded file (supports image transforms via query params) |
+| `GET` | `/upload/*` | No | Serve an uploaded file or sized copy (`/upload/_sized/<size>/<key>`); query parameters are ignored |
 
 ## Content Versions
 
