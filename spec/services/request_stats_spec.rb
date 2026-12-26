@@ -68,6 +68,16 @@ RSpec.describe V7CMS::RequestStats do
       expect(report).not_to include('%')
     end
 
+    it "is not affected by the following day's file, which cannot hold this day's requests" do
+      write_requests(day, [['GET', '/', 200]])
+      dir = File.join(root, 'logs')
+      FileUtils.mkdir_p(dir)
+      File.write(File.join(dir, "access.log.#{day}"), access_line(day) * 4)
+      File.write(File.join(dir, "access.log.#{day + 1}.gz"), 'this is not gzip data')
+
+      expect(stats(access_log: dir).report).to start_with("2026-12-25  reached Ruby 1 of 4 requests (25.0%)\n")
+    end
+
     it 'leaves that day out of the total' do
       write_requests(day, [['GET', '/', 200]])
       write_requests(day - 3, [['GET', '/', 200]])

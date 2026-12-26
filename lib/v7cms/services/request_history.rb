@@ -17,6 +17,7 @@ module V7CMS
     class Error < StandardError; end
 
     FILE_NAME = 'stats-history.tsv'
+    LOCK_NAME = 'stats-history.lock'
     HEADER = "date\treached_ruby\ttotal\tshare_percent"
     ROW = /\A(\d{4}-\d{2}-\d{2})\t(\d+)\t(\d*)\t([\d.]*)\z/n
 
@@ -33,14 +34,29 @@ module V7CMS
     # written or kept, without the header. Raises Error when the file cannot
     # be read or written.
     def record
-      rows, others = read_existing
       fresh = @stats.days.filter_map { |day| row_for(day) }
-      fresh.each { |date, row| rows[date] = row unless keeps_existing?(rows[date], row) }
-      write(others, rows)
-      @stats.days.filter_map { |day| rows[date_key(day.date)] }
+      with_lock do
+        rows, others = read_existing
+        fresh.each { |date, row| rows[date] = row unless keeps_existing?(rows[date], row) }
+        write(others, rows)
+        @stats.days.filter_map { |day| rows[date_key(day.date)] }
+      end
     end
 
     private
+
+    # Two runs at once (cron and a person) would each read the old file and
+    # the later rename would drop the other's rows. The lock is a separate
+    # file that is never removed or renamed, so every run locks the same one.
+    def with_lock
+      FileUtils.mkdir_p(File.dirname(path))
+      File.open(File.join(File.dirname(path), LOCK_NAME), File::RDWR | File::CREAT, 0o644) do |lock|
+        lock.flock(File::LOCK_EX)
+        yield
+      end
+    rescue SystemCallError, IOError => e
+      raise Error, "could not lock #{path} (#{e.message})"
+    end
 
     def date_key(date)
       date.strftime('%Y-%m-%d')

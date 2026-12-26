@@ -206,9 +206,11 @@ module V7CMS
 
     # Rotation happens about 01:00 local time, so a day's lines are in the
     # previous day's file (its first hour), its own, and the undated access.log
-    # (today). Numbered names such as access.log.0 only repeat a dated file.
+    # (today). The following day's file starts after this day has ended, so it
+    # is not read: a problem with it must not hide this day's total. Numbered
+    # names such as access.log.0 only repeat a dated file.
     def log_files_in(dir, date)
-      names = [-1, 0, 1].filter_map { |offset| dated_name(dir, date + offset) }
+      names = [-1, 0].filter_map { |offset| dated_name(dir, date + offset) }
       names << File.join(dir, 'access.log')
       entries = names.filter_map { |path| file_entry(path) }
       entries.uniq { |entry| entry[:id] }

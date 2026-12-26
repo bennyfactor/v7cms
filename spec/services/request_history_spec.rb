@@ -170,7 +170,30 @@ RSpec.describe V7CMS::RequestHistory do
 
       history.record
 
-      expect(Dir.children(File.join(root, 'log')).sort).to eq(%w[requests-2026-12-25.log stats-history.tsv])
+      expect(Dir.children(File.join(root, 'log')).sort).to eq(%w[requests-2026-12-25.log stats-history.lock stats-history.tsv])
+    end
+
+    it 'holds an exclusive lock from reading the old file to writing the new one' do
+      write_requests(day, 1)
+      lock_path = File.join(root, 'log', 'stats-history.lock')
+      held = { read: nil, write: nil }
+      probe = lambda do
+        File.open(lock_path, File::RDWR | File::CREAT) { |f| f.flock(File::LOCK_EX | File::LOCK_NB) == false }
+      end
+      recorder = history
+      allow(recorder).to receive(:read_existing).and_wrap_original do |original|
+        held[:read] = probe.call
+        original.call
+      end
+      allow(File).to receive(:rename).and_wrap_original do |original, *args|
+        held[:write] = probe.call
+        original.call(*args)
+      end
+
+      recorder.record
+
+      expect(held).to eq(read: true, write: true)
+      expect(probe.call).to be(false)
     end
 
     it 'keeps the old file whole and removes its temporary file when the rename fails' do
@@ -181,7 +204,7 @@ RSpec.describe V7CMS::RequestHistory do
 
       expect { history.record }.to raise_error(described_class::Error, include('stats-history.tsv'))
       expect(File.read(history_path)).to eq("#{header}\n2026-12-20\t3\t30\t10.0\n")
-      expect(Dir.children(File.join(root, 'log'))).to contain_exactly('requests-2026-12-25.log', 'stats-history.tsv')
+      expect(Dir.children(File.join(root, 'log'))).to contain_exactly('requests-2026-12-25.log', 'stats-history.lock', 'stats-history.tsv')
     end
 
     it 'raises an error with a clear message when the file cannot be written' do
