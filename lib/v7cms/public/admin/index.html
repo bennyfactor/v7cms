@@ -2488,7 +2488,7 @@
                                                         <span x-show="hasFocal(selectedAsset)" aria-hidden="true" class="absolute w-6 h-6 -ml-3 -mt-3 rounded-full border-2 border-white bg-blue-500 bg-opacity-50 ring-2 ring-blue-600 pointer-events-none" :style="hasFocal(selectedAsset) ? `left: ${selectedAsset.focal_x * 100}%; top: ${selectedAsset.focal_y * 100}%` : ''"></span>
                                                     </button>
                                                     <span id="focal-help" class="sr-only">Click the part of the image the square thumbnail should keep, or use the arrow keys to move the point (Shift for smaller steps).</span>
-                                                    <div class="sr-only" role="status" aria-live="polite" x-text="focalStatus"></div>
+                                                    <div role="status" aria-live="polite" :class="focalFailed ? 'mt-2 text-xs text-red-600' : 'sr-only'" x-text="focalStatus"></div>
                                                     <div class="mt-2 flex items-center justify-between text-xs text-gray-500">
                                                         <span x-text="hasFocal(selectedAsset) ? 'Square thumbnail is centred on the marker' : 'Click the image or use the arrow keys to choose the thumbnail focus'"></span>
                                                         <button type="button" @click="resetFocal()" x-show="hasFocal(selectedAsset)" :disabled="focalSaving" class="text-blue-600 hover:text-blue-800 underline disabled:opacity-50">Reset to centre</button>

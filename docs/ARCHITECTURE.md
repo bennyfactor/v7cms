@@ -110,7 +110,7 @@ Custom layouts can be added at `views/layouts/homepage/_name.erb`. A layout that
 
 ### Sized copies of uploads
 
-When ImageMagick is installed, uploading a JPEG, PNG or WebP also writes `w480`, `w960`, `w1280` (width, never upscaled) and `sq320` (centre-cropped square) copies to `upload/_sized/<size>/<storage_key>`; originals are never touched. `rake v7cms:images:resize` backfills existing uploads (`FORCE=1` remakes all) and rebuilds the static site. The `/upload/*` route only serves existing files and ignores query parameters.
+When ImageMagick is installed, uploading a JPEG, PNG or WebP also writes `w480`, `w960`, `w1280` (width, never upscaled) and `sq320` (square) copies to `upload/_sized/<size>/<storage_key>`; the square is cropped around the image's focal point when one is set (set in the admin media library), and around the centre otherwise. Copies keep the ICC colour profile and drop other metadata. Originals are never touched. `rake v7cms:images:resize` backfills existing uploads (`FORCE=1` remakes all) and rebuilds the static site. The `/upload/*` route only serves existing files and ignores query parameters.
 
 ## Static Site Builds
 
