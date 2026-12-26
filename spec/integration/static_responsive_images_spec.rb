@@ -8,7 +8,7 @@ require 'fileutils'
 RSpec.describe 'Responsive images in built pages', type: :request do
   let(:base) { Dir.mktmpdir('v7cms_responsive_build') }
   let(:key) { '2025/01/photo.jpg' }
-  let(:srcset) { "/upload/_sized/w480/#{key} 480w, /upload/_sized/w960/#{key} 960w" }
+  let(:srcset) { %w[w480 w960 w1280].map { |size| "/upload/_sized/#{size}/#{key} #{size[1..]}w" }.join(', ') }
 
   def app
     CMS
@@ -16,7 +16,7 @@ RSpec.describe 'Responsive images in built pages', type: :request do
 
   before do
     allow(V7CMS::Asset).to receive(:storage_adapter).and_return(V7CMS::Storage::LocalAdapter.new(base_path: base))
-    %w[w480 w960].each do |size|
+    %w[w480 w960 w1280].each do |size|
       path = File.join(base, V7CMS::ImageVariants.key_for(size, key))
       FileUtils.mkdir_p(File.dirname(path))
       File.write(path, 'x')

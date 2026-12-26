@@ -48,10 +48,19 @@ module V7CMS
 
     private
 
-    # [offset, text] of each <img> tag that is real markup.
+    # [offset, text] of each <img> tag that is real markup. A stray quote in an
+    # unquoted value can make a match swallow later tags; such a match (one with
+    # a "<" after its first character) is not a single tag, so scanning resumes
+    # right after its "<img" instead.
     def image_tags(html)
       found = []
-      html.scan(SCAN) { found << [Regexp.last_match.begin(:img), Regexp.last_match[:img]] if Regexp.last_match[:img] }
+      pos = 0
+      while (match = SCAN.match(html, pos))
+        text = match[:img]
+        stray = text&.index('<', 1)
+        pos = stray ? match.begin(0) + 4 : match.end(0)
+        found << [match.begin(:img), text] if text && !stray
+      end
       found
     end
 
@@ -107,19 +116,29 @@ module V7CMS
       V7CMS::Asset.where(storage_key: keys).pluck(:storage_key, :width).to_h
     end
 
+    # A srcset makes a browser ignore src, so it must never leave the original
+    # out of reach. With a known original width every width narrower than it
+    # must exist; without one, the copies that exist must run up from the
+    # smallest with no gap, and nothing else is added.
     def srcset_for(key, original_width)
       copies = V7CMS::ImageVariants.existing(key)
-      entries = V7CMS::ImageVariants::WIDTHS.filter_map do |size, width|
-        "#{encode_upload_url(copies[size])} #{width}w" if copies[size]
-      end
-      return if entries.empty?
+      widths = V7CMS::ImageVariants::WIDTHS
+      sizes = original_width ? widths.select { |_, w| original_width > w }.keys : widths.keys.select { |size| copies[size] }
+      return unless usable_run?(sizes, copies, original_width)
 
-      entries << "#{encode_upload_url(UPLOAD_PREFIX + key)} #{original_width}w" if original_width && original_width <= V7CMS::ImageVariants::WIDTHS.values.max
+      entries = sizes.map { |size| "#{encode_upload_url(copies[size])} #{widths[size]}w" }
+      entries << "#{encode_upload_url(UPLOAD_PREFIX + key)} #{original_width}w" if original_width && original_width <= widths.values.max
       entries.join(', ')
     rescue StandardError => e
       # One image that cannot be looked at must not fail the whole page.
       warn "responsive images: skipped #{key.inspect}: #{e.class}"
       nil
+    end
+
+    def usable_run?(sizes, copies, original_width)
+      return false if sizes.empty? || !sizes.all? { |size| copies[size] }
+
+      original_width || sizes == V7CMS::ImageVariants::WIDTHS.keys.first(sizes.size)
     end
 
     def encode_upload_url(path)

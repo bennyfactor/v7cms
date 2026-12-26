@@ -22,6 +22,18 @@ RSpec.describe V7CMS::ResponsiveImagesHelper do
     File.write(path, 'x')
   end
 
+  def touch_widths(storage_key = key)
+    %w[w480 w960 w1280].each { |size| touch_copy(size, storage_key) }
+  end
+
+  def widths_srcset(storage_key = key)
+    %w[w480 w960 w1280].map { |size| "/upload/_sized/#{size}/#{encode(storage_key)} #{size[1..]}w" }.join(', ')
+  end
+
+  def encode(storage_key)
+    storage_key.split('/').map { |segment| ERB::Util.url_encode(segment) }.join('/')
+  end
+
   def create_asset(storage_key = key, width: 1600)
     V7CMS::Asset.create!(filename: File.basename(storage_key), original_filename: File.basename(storage_key),
                          content_type: 'image/jpeg', file_size: 10, storage_key: storage_key,
@@ -63,9 +75,49 @@ RSpec.describe V7CMS::ResponsiveImagesHelper do
 
     it 'does not list an original wider than 1280' do
       create_asset(width: 2000)
-      touch_copy('w1280')
+      %w[w480 w960 w1280].each { |s| touch_copy(s) }
 
-      expect(img(host.responsive_content(%(<img src="/upload/#{key}">)))['srcset']).to eq("/upload/_sized/w1280/#{key} 1280w")
+      expect(img(host.responsive_content(%(<img src="/upload/#{key}">)))['srcset'])
+        .to eq(%w[w480 w960 w1280].map { |s| "/upload/_sized/#{s}/#{key} #{s[1..]}w" }.join(', '))
+    end
+
+    it 'leaves the tag unchanged when only some widths exist for a wide original' do
+      create_asset(width: 5760)
+      touch_copy('w480')
+      html = %(<img src="/upload/#{key}">)
+
+      expect(host.responsive_content(html)).to equal(html)
+    end
+
+    it 'gives w480 and the original for an 800 px original with w480 present' do
+      create_asset(width: 800)
+      touch_copy('w480')
+
+      expect(img(host.responsive_content(%(<img src="/upload/#{key}">)))['srcset'])
+        .to eq("/upload/_sized/w480/#{key} 480w, /upload/#{key} 800w")
+    end
+
+    it 'with no asset record needs a complete run up from w480 and adds nothing else' do
+      touch_copy('w480')
+      touch_copy('w960')
+      expect(img(host.responsive_content(%(<img src="/upload/#{key}">)))['srcset'])
+        .to eq("/upload/_sized/w480/#{key} 480w, /upload/_sized/w960/#{key} 960w")
+
+      touch_copy('w1280')
+      expect(img(host.responsive_content(%(<img src="/upload/#{key}">)))['srcset']).to end_with("/upload/_sized/w1280/#{key} 1280w")
+    end
+
+    it 'with no asset record leaves the tag alone when w480 is missing or there is a gap' do
+      html = %(<img src="/upload/#{key}">)
+      touch_copy('w960')
+      expect(host.responsive_content(html)).to equal(html)
+
+      touch_copy('w1280')
+      expect(host.responsive_content(html)).to equal(html)
+
+      touch_copy('w480')
+      FileUtils.rm_f(File.join(base, V7CMS::ImageVariants.key_for('w960', key)))
+      expect(host.responsive_content(html)).to equal(html)
     end
 
     it 'lists only the copies when there is no asset record' do
@@ -76,7 +128,7 @@ RSpec.describe V7CMS::ResponsiveImagesHelper do
 
     it 'keeps loading and decoding that are already set' do
       create_asset
-      touch_copy('w480')
+      %w[w480 w960 w1280].each { |s| touch_copy(s) }
       tag = img(host.responsive_content(%(<img src="/upload/#{key}" loading="eager" decoding="sync">)))
 
       expect([tag['loading'], tag['decoding']]).to eq(%w[eager sync])
@@ -85,10 +137,10 @@ RSpec.describe V7CMS::ResponsiveImagesHelper do
     it 'finds files for percent-encoded keys and encodes the srcset urls' do
       spaced = '2025/01/my photo.jpg'
       create_asset(spaced)
-      touch_copy('w480', spaced)
+      touch_widths(spaced)
       tag = img(host.responsive_content('<img src="/upload/2025/01/my%20photo.jpg">'))
 
-      expect(tag['srcset']).to eq('/upload/_sized/w480/2025/01/my%20photo.jpg 480w')
+      expect(tag['srcset']).to eq(widths_srcset(spaced))
     end
 
     it 'finds files for keys written with a literal space' do
@@ -139,7 +191,7 @@ RSpec.describe V7CMS::ResponsiveImagesHelper do
 
       before do
         create_asset
-        touch_copy('w480')
+        touch_widths
       end
 
       def img_tag
@@ -200,6 +252,24 @@ RSpec.describe V7CMS::ResponsiveImagesHelper do
         end
       end
 
+      it 'is not fooled by a stray quote in an unquoted attribute value' do
+        create_asset('2025/01/b.jpg')
+        %w[w480 w960 w1280].each { |s| touch_copy(s, '2025/01/b.jpg') }
+        html = %(<p><img src=/upload/a.jpg alt=it's></p><p>Don't <a href="/x">link</a></p>) +
+               %(<p><img src="/upload/2025/01/b.jpg"></p>)
+        out = Nokogiri::HTML.fragment(host.responsive_content(html))
+
+        expect(out.at('a').attributes.keys).to eq(['href'])
+        expect(out.css('img').first['srcset']).to be_nil
+        expect(out.css('img').last['srcset']).to include('_sized/w480/2025/01/b.jpg 480w')
+      end
+
+      it 'leaves the exact stray-quote markup unchanged when nothing qualifies' do
+        html = %(<p><img src=/upload/a.jpg alt=it's></p><p>Don't <a href="/x">link</a></p>)
+
+        expect(host.responsive_content(html)).to equal(html)
+      end
+
       it 'does not add a second loading or sizes attribute' do
         out = changed(%(<img src="/upload/#{key}" LOADING="eager" sizes="50vw">))
 
@@ -231,7 +301,7 @@ RSpec.describe V7CMS::ResponsiveImagesHelper do
 
       it 'does not fail the content when one image raises, and still handles the others' do
         create_asset
-        touch_copy('w480')
+        touch_widths
         allow(V7CMS::ImageVariants).to receive(:existing).and_call_original
         allow(V7CMS::ImageVariants).to receive(:existing).with('2025/01/bad.jpg').and_raise(SystemCallError.new('boom', 5))
         html = %(<img src="/upload/2025/01/bad.jpg"><img src="/upload/#{key}">)
@@ -266,18 +336,25 @@ RSpec.describe V7CMS::ResponsiveImagesHelper do
   describe '#responsive_srcset' do
     it 'gives srcset and sizes for an upload url' do
       create_asset
-      touch_copy('w480')
+      touch_widths
 
-      expect(host.responsive_srcset("/upload/#{key}")).to eq(srcset: "/upload/_sized/w480/#{key} 480w", sizes: sizes_attr)
+      expect(host.responsive_srcset("/upload/#{key}")).to eq(srcset: widths_srcset, sizes: sizes_attr)
     end
 
     it 'treats an absolute url on this site as a local upload' do
       create_asset
-      touch_copy('w480')
+      touch_widths
 
       expect(host.responsive_srcset("https://example.com/upload/#{key}", site_url: 'https://example.com/'))
-        .to eq(srcset: "/upload/_sized/w480/#{key} 480w", sizes: sizes_attr)
+        .to eq(srcset: widths_srcset, sizes: sizes_attr)
       expect(host.responsive_srcset("https://other.test/upload/#{key}", site_url: 'https://example.com')).to be_nil
+    end
+
+    it 'gives nil for the hero image when only some widths exist for a wide original' do
+      create_asset(width: 5760)
+      touch_copy('w480')
+
+      expect(host.responsive_srcset("/upload/#{key}")).to be_nil
     end
 
     it 'gives nil when there are no width copies or the url is not a plain upload' do
