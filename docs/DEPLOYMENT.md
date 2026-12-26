@@ -9,6 +9,7 @@ This guide covers deploying v7cms to production environments, including Docker a
 - [Docker Deployment](#docker-deployment)
 - [Shared Hosting Deployment](#shared-hosting-deployment)
 - [Post-Deployment](#post-deployment)
+- [What is static and what reaches Ruby](#what-is-static-and-what-reaches-ruby)
 - [Backup Strategy](#backup-strategy)
 - [Troubleshooting](#troubleshooting)
 - [Performance Optimization](#performance-optimization)
@@ -342,6 +343,23 @@ Watch for:
 - OAuth authentication failures
 - Rate limiting triggers
 - File permission errors
+
+---
+
+## What is static and what reaches Ruby
+
+**Apache serves from files:** the home page, posts, pages and their vanity URLs, the feeds and the sitemap, the 404 page, uploads and their sized copies, and assets (CSS, JS, images).
+
+**Reaches the app:** the admin and its API (`/admin`, `/api`), the comments list and submission, form submissions, login (`/auth`), `/health`, previews with a query string (for example the theme preview), and unknown `/posts/...` and `/pages/...` URLs, which the app hands back to Apache as 404.
+
+**Measuring it.** The app writes one line per request it handles to `log/requests-YYYY-MM-DD.log` in the project (local date): time, method, path without the query string, status, and `handed-back` for a 404 handed to Apache. It records no IP address, user agent, referrer, query string or user. Files older than 30 days are deleted. Set `V7CMS_REQUEST_LOG=off` to turn it off. Keep `log/` out of git.
+
+```bash
+RACK_ENV=production bundle exec rake v7cms:stats                       # yesterday
+RACK_ENV=production DATE=2026-12-25 DAYS=7 bundle exec rake v7cms:stats  # seven days ending on that date
+```
+
+It prints, per day, `reached Ruby N of M requests (P%)` (N from the request log, M from Apache's access log), then the ten paths that reached Ruby most often, with numeric ids shown as `:id`. On DreamHost the access logs are found in `~/logs/<domain>/https/` from the Site URL; pass `ACCESS_LOG=<file or directory>` otherwise. Without an access log the Ruby counts are still printed and the total is reported as unknown. The share should be small and stay small: a path that keeps appearing near the top is a candidate for being built as a file.
 
 ---
 

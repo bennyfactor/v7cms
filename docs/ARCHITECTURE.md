@@ -46,6 +46,8 @@ v7cms/
 │       │   ├── gravatar_service.rb # Gravatar URL generation
 │       │   ├── htaccess_generator.rb # Apache .htaccess generation
 │       │   ├── image_variants.rb     # Pre-made sized copies in upload/_sized (optional, ImageMagick)
+│       │   ├── request_log.rb      # One line per request in log/requests-YYYY-MM-DD.log (Rack middleware)
+│       │   ├── request_stats.rb    # Behind rake v7cms:stats: share of requests that reached Ruby
 │       │   ├── static_site.rb      # Static site builder (build_all, build paths)
 │       │   ├── static_site/        # Change map, manifest, renderer, writer
 │       │   ├── storage/            # File storage adapters

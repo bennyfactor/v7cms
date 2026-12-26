@@ -5,6 +5,15 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.10] - 2026-12-26
+
+### Added
+- A request log, so the goal of reaching Ruby as rarely as possible can be measured. Every request the app handles (including ones that end in `halt`, an error or a redirect, and a 404 handed back to Apache) appends one tab-separated line to `log/requests-YYYY-MM-DD.log` (local date): ISO 8601 local time, method, path without the query string (control characters removed, at most 200 characters), the response status, and `handed-back` when the app handed a 404 to Apache (logged as 404). It holds no IP address, user agent, referrer, query string or user id. Requests made by the static builder are not logged. It is a small Rack middleware (`V7CMS::RequestLog::Middleware`), so it sees the final status on every Sinatra and Rack version. A failure to write is swallowed and warned about once per process. Files older than 30 days are deleted, checked once per process per day. Set `V7CMS_REQUEST_LOG=off` (or `0`, `false`) to turn it off; it is off in the test environment unless the variable is `1`. **Sites that keep their project in git should add `log/` to `.gitignore`**
+- `rake v7cms:stats`: for `DATE` (default yesterday), or the `DAYS` days ending on it, prints how many requests reached Ruby, how many requests Apache logged, the share, and the ten paths that reached Ruby most often (numeric ids shown as `:id`). `ACCESS_LOG` names an Apache access log file or directory; without it the task looks in `~/logs/<host>/https/` for the Site URL's host (with and without `www.`), using `access.log.YYYY-MM-DD`, then `.gz`, then `access.log`, always filtering lines by their own date. With no access log it still prints the Ruby counts and says the total is unknown
+
+### Changed
+- Pages load `/css/output.css?v=<gem version>` and `/css/theme.css?v=<gem version>-<theme change time>`, so an upgrade or a theme change reaches browsers although Apache caches CSS for 30 days. A theme change already rebuilds every built page, so built pages pick up the new URL
+
 ## [0.4.9] - 2026-12-25
 
 ### Added
