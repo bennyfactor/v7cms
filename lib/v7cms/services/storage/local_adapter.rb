@@ -57,8 +57,11 @@ module V7CMS
 
       def generate_unique_key(original_filename)
         date_path = Time.now.strftime('%Y/%m')
-        ext = File.extname(original_filename)
-        base = File.basename(original_filename, ext)
+        raw_ext = File.extname(original_filename)
+        base = File.basename(original_filename, raw_ext)
+        # Only lowercase letters and digits survive in the extension.
+        clean_ext = raw_ext.downcase.gsub(/[^a-z0-9]/, '')
+        ext = clean_ext.empty? ? '' : ".#{clean_ext}"
 
         # Sanitize filename
         base = base.downcase.gsub(/[^a-z0-9_-]/, '-').gsub(/-+/, '-').gsub(/^-|-$/, '')

@@ -17,6 +17,11 @@ module V7CMS
     QUALITY = 82
     # Quality applies to lossy formats only; PNG output is left at its defaults.
     QUALITY_TYPES = %w[.jpg .jpeg .webp].freeze
+    # ImageMagick picks a decoder from the file's magic bytes unless told which
+    # coder to use; naming it makes a file of another kind fail instead.
+    CODERS = { 'image/jpeg' => 'jpeg', 'image/png' => 'png', 'image/webp' => 'webp' }.freeze
+    # Temporary files left by an interrupted run are swept once they are this old.
+    TEMP_MAX_AGE = 3600
 
     class << self
       def available?
@@ -61,12 +66,12 @@ module V7CMS
 
       # Makes every applicable copy that does not exist yet (all of them when
       # force) and returns the size names now present on disk. Returns [] when
-      # ImageMagick is missing, the type is ineligible, or anything fails.
-      # width and height are accepted for older callers but never trusted: the
+      # ImageMagick is missing, the type is ineligible, or the file cannot be
+      # read; a size that fails is skipped and the others are still made. The
       # decision is made from the file itself.
       # focal is [x, y] as fractions of the displayed width and height, or nil
       # for a centre crop; it only affects the square copy.
-      def generate(storage_key, content_type:, force: false, focal: nil, **)
+      def generate(storage_key, content_type:, force: false, focal: nil)
         make_copies(storage_key, content_type, force: force, focal: focal, only: nil)
       end
 
@@ -99,15 +104,35 @@ module V7CMS
         end
       end
 
+      # Removes temporary files an interrupted run left under _sized (names
+      # starting with a dot and containing ".tmp.") that are older than
+      # max_age seconds. Returns how many were removed.
+      def sweep_temp_files(max_age: TEMP_MAX_AGE)
+        root = File.join(base_path, DIR)
+        return 0 unless Dir.exist?(root)
+
+        cutoff = Time.now - max_age
+        Dir.glob(File.join(root, '**', '.*.tmp.*'), File::FNM_DOTMATCH).count do |path|
+          next false unless File.file?(path) && File.mtime(path) < cutoff
+
+          FileUtils.rm_f(path)
+          true
+        end
+      end
+
       # Makes missing copies (all of them when force) for every image asset.
-      # Returns counts. Removes the old query-resize cache if present.
+      # Returns counts. Removes the old query-resize cache if present. Yields
+      # (assets done, total assets) after each asset when given a block.
       def backfill(force: false)
         counts = { looked_at: 0, made: 0, skipped: 0, failed: 0 }
-        V7CMS::Asset.images.find_each do |asset|
+        images = V7CMS::Asset.images
+        total = images.count
+        images.find_each do |asset|
           counts[:looked_at] += 1
           outcome, made = backfill_asset(asset, force)
           counts[outcome] += 1 if outcome != :made
           counts[:made] += made
+          yield counts[:looked_at], total if block_given?
         end
         FileUtils.rm_rf(File.join(base_path, '.cache'))
         counts
@@ -130,12 +155,19 @@ module V7CMS
           dest = path_for(key_for(size, storage_key))
           next if !force && File.file?(dest)
 
-          write_copy(source, dest, size, focal, [width, height])
+          make_copy(source, dest, size, focal, displayed: [width, height], content_type: content_type)
         end
         existing(storage_key).keys
       rescue StandardError => e
         warn "ImageVariants error for #{storage_key}: #{e.message}"
         []
+      end
+
+      # One size failing is reported and must not stop the others.
+      def make_copy(source, dest, size, focal, image)
+        write_copy(source, dest, size, focal, image)
+      rescue StandardError => e
+        warn "ImageVariants error for #{dest.delete_prefix(base_path)} (#{size}): #{e.message}"
       end
 
       # Returns [:made | :skipped | :failed, copies newly made].
@@ -148,9 +180,8 @@ module V7CMS
         asset.update_columns(width: width, height: height) if [asset.width, asset.height] != [width, height]
         before = existing(asset.storage_key).size
         present = generate(asset.storage_key, content_type: asset.content_type, force: force, focal: asset.focal)
-        return [:failed, 0] if present.size < wanted(width, height).size
-
-        [:made, force ? present.size : present.size - before]
+        made = [force ? present.size : present.size - before, 0].max
+        [present.size < wanted(width, height).size ? :failed : :made, made]
       end
 
       def wanted(width, height)
@@ -159,13 +190,16 @@ module V7CMS
         sizes
       end
 
-      def write_copy(source, dest, size, focal, displayed)
+      def write_copy(source, dest, size, focal, image)
         FileUtils.mkdir_p(File.dirname(dest))
         tmp = File.join(File.dirname(dest), ".#{SecureRandom.hex(6)}.tmp#{File.extname(dest)}")
         begin
-          pipeline = ImageProcessing::MiniMagick.source(source).auto_orient.strip
+          # Everything but the ICC colour profile is removed, so wide-gamut
+          # photos keep their colours. One thread each keeps a busy server calm.
+          pipeline = ImageProcessing::MiniMagick.source(source).loader(loader: CODERS.fetch(image[:content_type].to_s))
+                                                .limits(thread: 1).auto_orient.append('+profile', '!icc,*')
           pipeline = pipeline.saver(quality: QUALITY) if QUALITY_TYPES.include?(File.extname(dest).downcase)
-          pipeline = resize(pipeline, size, focal, displayed)
+          pipeline = resize(pipeline, size, focal, image[:displayed])
           pipeline.call(destination: tmp)
           File.rename(tmp, dest)
         ensure

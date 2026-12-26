@@ -417,6 +417,23 @@ RSpec.describe 'Assets API', type: :request do
         expect(body['variants']).to eq({})
       end
 
+      it 'replaces stale copies already sitting at the new key' do
+        stale = File.join(upload_dir, V7CMS::ImageVariants.key_for('w480', "#{Time.now.strftime('%Y/%m')}/big.jpg"))
+        FileUtils.mkdir_p(File.dirname(stale))
+        File.binwrite(stale, 'stale')
+
+        body = upload_image
+        expect(body['variants']).to include('w480')
+        expect(FastImage.size(stale)).to eq([480, 270])
+      end
+
+      it 'gives no copies, and still answers 201, for a text file uploaded as an image' do
+        File.write(image_path, 'just some text')
+        body = upload_image
+        expect(last_response.status).to eq(201)
+        expect(body['variants']).to eq({})
+      end
+
       it 'deletes the copies with the asset' do
         body = upload_image
         copy = File.join(upload_dir, body['variants']['w480'].delete_prefix('/upload/'))
@@ -501,6 +518,15 @@ RSpec.describe 'Assets API', type: :request do
       File.binwrite(File.join(temp_dir, '_sized/w480/2025/12/.abc123.tmp.jpg'), 'partial')
 
       get '/upload/_sized/w480/2025/12/.abc123.tmp.jpg'
+      expect(last_response.status).to eq(404)
+    end
+
+    it 'returns 404 for a segment that starts with a tilde' do
+      get '/upload/~nosuchuser9/a.jpg'
+      expect(last_response.status).to eq(404)
+      get '/upload/~/a.jpg'
+      expect(last_response.status).to eq(404)
+      get '/upload/2025/~x/a.jpg'
       expect(last_response.status).to eq(404)
     end
 

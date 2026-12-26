@@ -87,6 +87,35 @@ RSpec.describe 'v7cms:images:resize and v7cms:import_assets' do # rubocop:disabl
         .to output(/1 images looked at, 3 copies made, 0 skipped \(ineligible\), 0 failed/).to_stdout
     end
 
+    it 'says pages already built keep their images when no copy was made' do
+      skip 'ImageMagick not available' unless V7CMS::ImageVariants.available?
+      expect { Rake::Task['v7cms:images:resize'].invoke }
+        .to output(/already built keep their current images.*rake v7cms:build/m).to_stdout
+    end
+
+    it 'prints a progress line every 25 assets' do
+      skip 'ImageMagick not available' unless V7CMS::ImageVariants.available?
+      26.times do |i|
+        V7CMS::Asset.create!(filename: "a#{i}.jpg", original_filename: "a#{i}.jpg", content_type: 'image/jpeg',
+                             file_size: 10, storage_key: "2025/01/a#{i}.jpg", width: 900, height: 900)
+      end
+
+      expect { Rake::Task['v7cms:images:resize'].invoke }.to output(/^25 of 26 images$/).to_stdout
+    end
+
+    it 'sweeps old temporary files before it starts' do
+      skip 'ImageMagick not available' unless V7CMS::ImageVariants.available?
+      dir = File.join(base, '_sized/w480/2025/01')
+      FileUtils.mkdir_p(dir)
+      old = File.join(dir, '.aaa.tmp.jpg')
+      fresh = File.join(dir, '.bbb.tmp.jpg')
+      [old, fresh].each { |f| File.write(f, 'x') }
+      File.utime(Time.now - 7200, Time.now - 7200, old)
+
+      expect { Rake::Task['v7cms:images:resize'].invoke }.to output.to_stdout
+      expect([File.exist?(old), File.exist?(fresh)]).to eq([false, true])
+    end
+
     it 'does not rebuild when nothing was made' do
       skip 'ImageMagick not available' unless V7CMS::ImageVariants.available?
       expect(V7CMS::StaticSite).not_to receive(:build_all)

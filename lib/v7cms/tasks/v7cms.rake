@@ -598,9 +598,16 @@ namespace :v7cms do
         exit 1
       end
 
-      counts = V7CMS::ImageVariants.backfill(force: %w[1 true].include?(ENV['FORCE'].to_s))
+      V7CMS::ImageVariants.sweep_temp_files
+      counts = V7CMS::ImageVariants.backfill(force: %w[1 true].include?(ENV['FORCE'].to_s)) do |done, total|
+        puts "#{done} of #{total} images" if (done % 25).zero?
+      end
       puts "#{counts[:looked_at]} images looked at, #{counts[:made]} copies made, " \
            "#{counts[:skipped]} skipped (ineligible), #{counts[:failed]} failed"
+      unless counts[:made].positive?
+        puts 'No copies were made, so pages already built keep their current images; ' \
+             'run rake v7cms:build to rebuild them if needed'
+      end
       abort 'Static build finished with failures' if counts[:made].positive? && !static_build.call
     end
   end

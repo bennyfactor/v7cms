@@ -135,6 +135,17 @@ RSpec.describe V7CMS::Storage::LocalAdapter do
   end
 
   describe '#generate_unique_key' do
+    it 'reduces the extension to lowercase letters and digits' do
+      key = adapter.generate_unique_key('x.J[P]G %d')
+      expect(File.extname(key)).to match(/\A\.[a-z0-9]+\z/)
+      expect(File.extname(key)).to eq('.jpgd')
+    end
+
+    it 'gives no extension when nothing is left of it' do
+      key = adapter.generate_unique_key('photo.[%]')
+      expect(File.basename(key)).to eq('photo')
+    end
+
     it 'returns YYYY/MM/filename format' do
       key = adapter.generate_unique_key('photo.jpg')
       expect(key).to match(%r{\d{4}/\d{2}/photo\.jpg})

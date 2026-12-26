@@ -123,10 +123,10 @@ RSpec.describe V7CMS::ImageVariants do
         expect(described_class.dimensions(File.join(base, 'missing.jpg'))).to be_nil
       end
 
-      it 'decides copies from displayed dimensions, ignoring passed-in values' do
+      it 'decides copies from displayed dimensions' do
         make_oriented_image(oriented, '1600x700')
         # displayed 700x1600: only w480 and sq320 apply (the stored 1600 width would also give w960 and w1280)
-        made = described_class.generate(oriented, content_type: 'image/jpeg', width: 1600, height: 700)
+        made = described_class.generate(oriented, content_type: 'image/jpeg')
         expect(made).to contain_exactly('w480', 'sq320')
         expect(dims('w480', oriented)).to eq([480, 1097])
       end
@@ -166,9 +166,96 @@ RSpec.describe V7CMS::ImageVariants do
       expect(Dir.exist?(File.join(base, '_sized'))).to be(false)
     end
 
-    it 'reads dimensions itself when not given' do
+    it 'does not accept unknown keyword arguments' do
       make_image(key, '600x600')
-      expect(described_class.generate(key, content_type: 'image/jpeg')).to contain_exactly('w480', 'sq320')
+      expect { described_class.generate(key, content_type: 'image/jpeg', width: 600, height: 600) }
+        .to raise_error(ArgumentError)
+    end
+
+    it 'keeps making the other sizes when one fails' do
+      make_image(key, '1600x900')
+      allow(described_class).to receive(:write_copy).and_wrap_original do |original, *args|
+        raise 'disk full' if args[1].include?('/w960/')
+
+        original.call(*args)
+      end
+
+      made = nil
+      expect { made = described_class.generate(key, content_type: 'image/jpeg') }.to output(/disk full/).to_stderr
+      expect(made).to contain_exactly('w480', 'w1280', 'sq320')
+    end
+
+    describe 'conversion options' do
+      def commands_for
+        commands = []
+        # rubocop:disable RSpec/AnyInstance
+        allow_any_instance_of(MiniMagick::Tool).to receive(:call).and_wrap_original do |original, *args, &block|
+          commands << original.receiver.args.dup
+          original.call(*args, &block)
+        end
+        # rubocop:enable RSpec/AnyInstance
+        yield
+        commands
+      end
+
+      it 'limits ImageMagick to one thread' do
+        make_image(key, '1000x1000')
+        commands = commands_for { described_class.generate(key, content_type: 'image/jpeg') }
+
+        expect(commands).not_to be_empty
+        commands.each { |args| expect(args.each_cons(3).to_a).to include(%w[-limit thread 1]) }
+      end
+
+      it 'keeps only the colour profile, not -strip, and reads with the matching decoder' do
+        make_image(key, '1000x1000')
+        commands = commands_for { described_class.generate(key, content_type: 'image/jpeg') }
+
+        commands.each do |args|
+          expect(args).not_to include('-strip')
+          expect(args.each_cons(2).to_a).to include(['+profile', '!icc,*'])
+          expect(args.grep(/\Ajpeg:/).size).to eq(1)
+        end
+      end
+
+      it 'fails cleanly for a PNG file stored as a JPEG' do
+        make_image('2025/01/lie.jpg', '1000x1000')
+        png = File.join(base, '2025/01/lie.png')
+        MiniMagick::Tool::Convert.new { |c| c << File.join(base, '2025/01/lie.jpg') << png }
+        FileUtils.mv(png, File.join(base, '2025/01/lie.jpg'))
+
+        result = nil
+        expect { result = described_class.generate('2025/01/lie.jpg', content_type: 'image/jpeg') }.to output(/./).to_stderr
+        expect(result).to eq([])
+      end
+    end
+
+    describe 'colour profiles' do
+      let(:profile) do
+        ['/System/Library/ColorSync/Profiles/Display P3.icc', '/usr/share/color/icc/colord/DisplayP3.icc',
+         '/usr/share/color/icc/ghostscript/srgb.icc', '/usr/share/color/icc/colord/sRGB.icc',].find { |f| File.file?(f) }
+      end
+
+      it 'keeps the ICC profile and drops EXIF' do
+        skip 'no ICC profile file on this machine' unless profile
+        path = File.join(base, key)
+        FileUtils.mkdir_p(File.dirname(path))
+        MiniMagick::Tool::Convert.new do |c|
+          c.size '1000x1000'
+          c << 'gradient:red-blue'
+          c.profile profile
+          c << path
+        end
+        splice_exif(path, 1)
+        expect(MiniMagick::Image.open(path).exif).not_to be_empty
+
+        described_class.generate(key, content_type: 'image/jpeg')
+
+        %w[w480 sq320].each do |size|
+          copy = MiniMagick::Image.open(File.join(base, described_class.key_for(size, key)))
+          expect(copy.data['profiles']).to include('icc')
+          expect(copy.exif).to be_empty
+        end
+      end
     end
 
     it 'is idempotent and remakes copies with force' do
@@ -399,7 +486,7 @@ RSpec.describe V7CMS::ImageVariants do
 
       result = nil
       expect { result = crop(wide, [0.0, 0.5]) }.to output(/boom/).to_stderr
-      expect(result).to eq([])
+      expect(result).to include('sq320')
       expect(File.binread(sq)).to eq(before)
       expect(Dir.glob(File.join(base, '_sized/**/.*.tmp*'))).to eq([])
     end
@@ -410,7 +497,7 @@ RSpec.describe V7CMS::ImageVariants do
 
     it 'generates nothing' do
       File.binwrite(File.join(base, 'a.jpg'), 'x')
-      expect(described_class.generate('a.jpg', content_type: 'image/jpeg', width: 2000, height: 2000)).to eq([])
+      expect(described_class.generate('a.jpg', content_type: 'image/jpeg')).to eq([])
     end
   end
 
@@ -458,9 +545,53 @@ RSpec.describe V7CMS::ImageVariants do
       expect(asset.reload.slice(:width, :height).values).to eq([700, 1600])
     end
 
+    it 'counts copies made for an asset that also had a failure' do
+      make_image('2025/01/big.jpg', '1000x1000')
+      asset_for('2025/01/big.jpg', 'image/jpeg', 1000, 1000)
+      allow(described_class).to receive(:write_copy).and_wrap_original do |original, *args|
+        raise 'boom' if args[1].include?('/w960/')
+
+        original.call(*args)
+      end
+
+      counts = nil
+      expect { counts = described_class.backfill }.to output(/boom/).to_stderr
+      expect(counts).to eq(looked_at: 1, made: 2, skipped: 0, failed: 1)
+    end
+
+    it 'yields progress after each asset' do
+      asset_for('2025/01/a.jpg', 'image/jpeg', 1000, 1000)
+      asset_for('2025/01/b.jpg', 'image/jpeg', 1000, 1000)
+      seen = []
+      described_class.backfill { |done, total| seen << [done, total] }
+      expect(seen).to eq([[1, 2], [2, 2]])
+    end
+
     it 'counts a missing file as a failure' do
       asset_for('2025/01/gone.jpg', 'image/jpeg', 1000, 1000)
       expect(described_class.backfill).to eq(looked_at: 1, made: 0, skipped: 0, failed: 1)
+    end
+  end
+
+  describe '.sweep_temp_files' do
+    it 'removes old temporary files and keeps fresh ones and real copies' do
+      dir = File.join(base, '_sized/w480/2025/01')
+      FileUtils.mkdir_p(dir)
+      old = File.join(dir, '.abc123.tmp.jpg')
+      fresh = File.join(dir, '.def456.tmp.jpg')
+      real = File.join(dir, 'photo.jpg')
+      dotted = File.join(dir, '.keep')
+      [old, fresh, real, dotted].each { |f| File.write(f, 'x') }
+      File.utime(Time.now - 7200, Time.now - 7200, old)
+      File.utime(Time.now - 7200, Time.now - 7200, real)
+      File.utime(Time.now - 7200, Time.now - 7200, dotted)
+
+      expect(described_class.sweep_temp_files).to eq(1)
+      expect([old, fresh, real, dotted].map { |f| File.exist?(f) }).to eq([false, true, true, true])
+    end
+
+    it 'does nothing when there is no _sized directory' do
+      expect(described_class.sweep_temp_files).to eq(0)
     end
   end
 end

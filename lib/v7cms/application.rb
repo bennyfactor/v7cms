@@ -1588,7 +1588,10 @@ module V7CMS
       halt 404, 'File not found' if path.include?("\0") || File.basename(path).start_with?('.')
 
       base = File.expand_path(V7CMS::Asset.storage_adapter.base_path)
-      file_path = File.expand_path(path, base)
+      # Joined before expanding so a leading "~" is never taken as a home directory.
+      halt 404, 'File not found' if path.split('/').any? { |segment| segment.start_with?('~') }
+
+      file_path = File.expand_path(File.join(base, path))
       halt 404, 'File not found' unless file_path.start_with?("#{base}/") && File.file?(file_path)
 
       # Determine content type
@@ -1765,7 +1768,9 @@ module V7CMS
       )
 
       if V7CMS::ImageVariants.eligible?(content_type)
-        V7CMS::ImageVariants.generate(storage_key, content_type: content_type, focal: asset.focal)
+        # The key is brand new, so any copy already at it is left over from an
+        # earlier file that used the same key.
+        V7CMS::ImageVariants.generate(storage_key, content_type: content_type, force: true, focal: asset.focal)
       end
 
       status 201
@@ -1810,11 +1815,11 @@ module V7CMS
       # Remake when the point changed, and also when it was only sent again but
       # the square is missing (an earlier remake may have failed).
       if focal_given && (asset.saved_change_to_focal_x? || asset.saved_change_to_focal_y? ||
-                         !V7CMS::ImageVariants.existing(asset.storage_key).key?('sq320'))
+                         !V7CMS::ImageVariants.existing(asset.storage_key).key?(V7CMS::ImageVariants::SQUARE.keys.first))
         begin
           V7CMS::ImageVariants.remake_square(asset.storage_key, content_type: asset.content_type, focal: asset.focal)
         rescue => e
-          warn "Failed to remake sq320 for asset #{asset.id}: #{e.message}"
+          warn "Failed to remake the square copy for asset #{asset.id}: #{e.message}"
         end
       end
 
