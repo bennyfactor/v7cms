@@ -774,6 +774,28 @@ RSpec.describe V7CMS::ImageVariants do
       File.binwrite(File.join(base, 'a.jpg'), 'x')
       expect(described_class.generate('a.jpg', content_type: 'image/jpeg')).to eq([])
     end
+
+    it 'removes a square left from before when asked to remake it' do
+      File.binwrite(File.join(base, 'a.jpg'), 'x')
+      old = File.join(base, '_sized/sq320/a.jpg')
+      FileUtils.mkdir_p(File.dirname(old))
+      File.binwrite(old, 'old crop')
+
+      expect(described_class.remake_square('a.jpg', content_type: 'image/jpeg')).to eq([])
+      expect(File.exist?(old)).to be(false)
+    end
+
+    [Errno::ENOTEMPTY, Errno::ENOENT].each do |error|
+      it "finishes a delete when pruning a shared directory raises #{error}" do
+        copy = File.join(base, '_sized/w480', key)
+        FileUtils.mkdir_p(File.dirname(copy))
+        File.binwrite(copy, 'x')
+        allow(Dir).to receive(:rmdir).and_raise(error)
+
+        expect { described_class.delete(key) }.not_to raise_error
+        expect(File.exist?(copy)).to be(false)
+      end
+    end
   end
 
   describe '.backfill' do

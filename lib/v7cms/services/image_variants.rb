@@ -103,14 +103,15 @@ module V7CMS
       # the old one stays in place, but if it cannot be made the old one is
       # removed, because it shows a crop that no longer matches the stored point
       # (the admin then falls back to the original, and saving the point again
-      # makes the square). Returns the size names now present.
+      # makes the square). That holds without ImageMagick too: the stale square
+      # goes. Returns the size names now present.
       def remake_square(storage_key, content_type:, focal: nil)
-        return [] unless copyable?(storage_key, content_type)
+        return [] unless eligible?(content_type) && safe_key?(storage_key)
 
         square = SQUARE.keys.first
         with_key_lock(storage_key) do
-          result = make_copies(storage_key, content_type, force: true, focal: focal, only: SQUARE.keys)
-          remove_copy(square, storage_key) unless result[:written].include?(square)
+          made = available? && make_copies(storage_key, content_type, force: true, focal: focal, only: SQUARE.keys)
+          remove_copy(square, storage_key) unless made && made[:written].include?(square)
           existing(storage_key).keys
         end
       end
@@ -176,11 +177,15 @@ module V7CMS
 
       private
 
+      # Directories are shared between images, so another process may empty,
+      # fill or remove one while this runs. Losing that race is harmless.
       def prune_empty_dirs(dir, root)
         while dir.start_with?("#{root}/") && Dir.exist?(dir) && Dir.empty?(dir)
           Dir.rmdir(dir)
           dir = File.dirname(dir)
         end
+      rescue SystemCallError
+        nil
       end
 
       def remove_copy(size, storage_key)

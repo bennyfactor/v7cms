@@ -99,6 +99,18 @@ RSpec.describe V7CMS::Storage::LocalAdapter do
       expect(File.exist?(path)).to be false
     end
 
+    [Errno::ENOTEMPTY, Errno::ENOENT].each do |error|
+      it "still removes the file when pruning a shared directory raises #{error}" do
+        path = File.join(temp_dir, '2025/12/delete-me.txt')
+        FileUtils.mkdir_p(File.dirname(path))
+        File.write(path, 'to be deleted')
+        allow(Dir).to receive(:rmdir).and_raise(error)
+
+        expect { adapter.delete('2025/12/delete-me.txt') }.not_to raise_error
+        expect(File.exist?(path)).to be false
+      end
+    end
+
     it 'cleans up empty parent directories' do
       path = File.join(temp_dir, '2025/12/only-file.txt')
       FileUtils.mkdir_p(File.dirname(path))

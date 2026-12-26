@@ -45,6 +45,10 @@ module V7CMS
           Dir.rmdir(dir)
           dir = File.dirname(dir)
         end
+      rescue SystemCallError
+        # Another upload or delete changed a shared directory meanwhile. The
+        # file itself is gone, which is all the caller needs.
+        nil
       end
 
       def url(key)
