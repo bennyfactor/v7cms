@@ -30,6 +30,38 @@ RSpec.describe V7CMS::RequestStats do
     described_class.new(date: day, project_root: root, home: home, **)
   end
 
+  describe 'an access log that cannot be read' do
+    it 'gives no share for a day when one of its files is corrupt, and names the file' do
+      write_requests(day, [['GET', '/', 200]])
+      dir = File.join(root, 'logs')
+      FileUtils.mkdir_p(dir)
+      File.write(File.join(dir, "access.log.#{day}"), access_line(day) * 4)
+      File.write(File.join(dir, "access.log.#{day - 1}.gz"), 'this is not gzip data')
+
+      report = stats(access_log: dir).report
+
+      expect(report).to start_with(
+        "2026-12-25  reached Ruby 1 requests (total unknown: could not read access.log.2026-12-24.gz)\n"
+      )
+      expect(report).not_to include('%')
+    end
+
+    it 'leaves that day out of the total' do
+      write_requests(day, [['GET', '/', 200]])
+      write_requests(day - 3, [['GET', '/', 200]])
+      dir = File.join(root, 'logs')
+      FileUtils.mkdir_p(dir)
+      File.write(File.join(dir, "access.log.#{day}"), access_line(day) * 4)
+      File.write(File.join(dir, "access.log.#{day - 1}.gz"), 'this is not gzip data')
+      File.write(File.join(dir, "access.log.#{day - 3}"), access_line(day - 3) * 10)
+
+      report = stats(access_log: dir, days: 4).report
+
+      expect(report).to include('2026-12-22  reached Ruby 1 of 10 requests (10.0%)')
+      expect(report).to include('Total      reached Ruby 1 of 10 requests (10.0%)')
+    end
+  end
+
   describe 'one day with a plain access log' do
     it 'prints the Ruby count, the total and the share with one decimal' do
       write_requests(day, Array.new(20) { ['GET', '/api/auth/me', 200] })

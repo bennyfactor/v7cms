@@ -35,6 +35,7 @@ module V7CMS
       @search_dirs = search_dirs(site_url.to_s, home)
       @skipped = 0
       @file_counts = {}
+      @unreadable = {}
       @files_by_date = {}
       @paths = Hash.new(0)
     end
@@ -76,11 +77,16 @@ module V7CMS
     def day_line(day)
       stamp = day.date.strftime('%Y-%m-%d')
       return "#{stamp}  no request log for this day (#{relative_log_path(day.date)} not found)" if day.ruby.nil?
-      return "#{stamp}  reached Ruby #{day.ruby} requests (total unknown: no access log found)" if day.total.nil?
+      return "#{stamp}  reached Ruby #{day.ruby} requests (total unknown: #{unknown_reason(day.date)})" if day.total.nil?
 
       return "#{stamp}  reached Ruby #{day.ruby} of #{day.total} requests (the access log looks incomplete for this day)" if incomplete?(day)
 
       "#{stamp}  reached Ruby #{day.ruby} of #{day.total} requests#{percent(day.ruby, day.total)}"
+    end
+
+    def unknown_reason(date)
+      bad = unreadable_for(date)
+      bad.empty? ? 'no access log found' : "could not read #{bad.join(', ')}"
     end
 
     # More requests reached Ruby than the access log holds: the log is missing
@@ -166,11 +172,19 @@ module V7CMS
     end
 
     # The total for a date: its lines across every file that can hold some.
-    # Nil when there is no such file, or none could be read.
+    # Nil when there is no such file, or when any of them could not be read:
+    # part of the day's requests may be in that file, so a sum of the rest
+    # would give a share that is too high.
     def count_total(date)
       files = (@files_by_date[date] ||= access_logs_for(date))
-      counts = files.filter_map { |file| (@file_counts[file[:id]] ||= scan(file[:path]))[date] }
-      files.empty? || counts.empty? ? nil : counts.sum
+      return nil if files.empty?
+
+      counts = files.map { |file| (@file_counts[file[:id]] ||= scan(file))[date] }
+      unreadable_for(date).empty? ? counts.sum : nil
+    end
+
+    def unreadable_for(date)
+      (@files_by_date[date] || []).filter_map { |file| @unreadable[file[:id]] }
     end
 
     def access_logs_for(date)
@@ -211,12 +225,13 @@ module V7CMS
     end
 
     # One pass over a file, counting lines for every day of the period by each
-    # line's own timestamp. Unreadable files count as no access log. Lines are
-    # read as bytes, so a bad byte sequence is a malformed line, not an error.
-    def scan(path)
+    # line's own timestamp. A file that cannot be read is remembered by name.
+    # Lines are read as bytes, so a bad byte sequence is a malformed line, not
+    # an error.
+    def scan(file)
       counts = Hash.new(0)
       wanted = @dates.to_h { |date| [date, true] }
-      each_line(path) do |line|
+      each_line(file[:path]) do |line|
         line = line.b
         next if line.strip.empty?
 
@@ -229,7 +244,8 @@ module V7CMS
       end
       counts
     rescue SystemCallError, IOError, Zlib::Error
-      Hash.new(nil)
+      @unreadable[file[:id]] = File.basename(file[:path])
+      Hash.new(0)
     end
 
     def each_line(path, &)
