@@ -12,6 +12,7 @@ v7cms/
 │   ├── v7cms.rb                    # Main gem entry point
 │   └── v7cms/
 │       ├── application.rb          # V7CMS::Application (Sinatra app, all routes)
+│       ├── fastcgi.rb              # V7CMS::FastCGI: the FastCGI handler index.fcgi runs (Rack 2.2 and 3.2; derived from Rack 2's, see LICENSE-rack.txt)
 │       ├── file_resolver.rb        # User-first path resolution
 │       ├── version.rb              # Gem version
 │       ├── config/
@@ -40,6 +41,7 @@ v7cms/
 │       │   ├── menu_helper.rb      # Menu rendering helpers
 │       │   └── theme_style_helper.rb # Theme header/footer style classes
 │       ├── services/
+│       │   ├── entry_script.rb     # Behind rake v7cms:fcgi: refreshes index.fcgi from the template, keeping its shebang
 │       │   ├── feed_generator.rb   # RSS/Atom feed generation
 │       │   ├── form_mailer.rb      # Form submission email notifications
 │       │   ├── form_renderer.rb    # Public form HTML rendering
