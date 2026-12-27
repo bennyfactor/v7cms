@@ -8,6 +8,7 @@ ENV['RACK_ENV'] ||= 'development'
 
 require_relative 'v7cms/version'
 require_relative 'v7cms/file_resolver'
+require_relative 'v7cms/fastcgi'
 
 # Load dependencies before requiring models/services
 require 'sinatra/base'
