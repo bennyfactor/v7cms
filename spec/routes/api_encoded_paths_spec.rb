@@ -127,6 +127,49 @@ RSpec.describe 'API paths in percent-encoded form', type: :request do
       expect(JSON.parse(response.body)).to include('comments')
     end
 
+    # The post-details route (/api/posts/:id, protected) is defined before the
+    # comments route. On its own the router's matcher reads /api/posts/1%2Fcomments
+    # as that details route with an id of "1/comments". Two things keep that
+    # from exposing the post, and each is pinned here.
+    describe 'an encoded slash before "comments"' do
+      let(:encoded_forms) do
+        id = published_post.id
+        ["/api/posts/#{id}%2Fcomments", "/api/posts/#{id}%2fcomments", "/%61pi/posts/#{id}%2Fcomments",
+         "/api/posts%2F#{id}%2Fcomments",]
+      end
+
+      it 'is answered by the comments route, never with the post itself' do
+        %w[GET HEAD].each do |verb|
+          encoded_forms.each do |path|
+            response = request_as(verb, path)
+            expect(response.status).to eq(200), "#{verb} #{path} answered #{response.status}"
+            expect(response.body).not_to include('"title"', '"content"', '"slug"'), "#{verb} #{path} returned post fields"
+            expect(JSON.parse(response.body).keys).to eq(%w[comments pagination]) if verb == 'GET'
+          end
+        end
+      end
+
+      it 'is not on the public list in its raw form, so it would need a login if it reached the router unchanged' do
+        encoded_forms.first(2).each do |path|
+          expect(V7CMS::Application.public_api_route?('GET', path)).to be(false), path
+          expect(V7CMS::Application.public_api_route?('HEAD', path)).to be(false), path
+        end
+        expect(V7CMS::Application.public_api_route?('GET', "/api/posts/#{published_post.id}/comments")).to be(true)
+      end
+
+      it 'needs a login for the post-details route however its slash is spelled' do
+        id = published_post.id
+        verbs = %w[GET HEAD]
+        ["/api/posts/#{id}", "/api/posts%2F#{id}", "/api%2Fposts%2F#{id}", "/%61pi/posts/#{id}"].each do |path|
+          verbs.each do |verb|
+            response = request_as(verb, path)
+            expect(response.status).to eq(401), "#{verb} #{path} answered #{response.status}"
+            expect(response.body).not_to include('"title"'), "#{verb} #{path} returned the post"
+          end
+        end
+      end
+    end
+
     it 'does not make a protected route public with an encoded tail' do
       [
         '/api/posts/1/comments%2f..%2f..%2fsettings', '/api/posts/1/comments%2F..%2F..%2Fsettings',
