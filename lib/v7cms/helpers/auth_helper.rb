@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'strscan'
+
 module V7CMS
   module AuthHelper
     def current_user
@@ -96,8 +98,10 @@ module V7CMS
     # The media types of an Accept header with a q greater than 0, lower-cased,
     # or nil when a q-value is malformed. Never raises.
     def acceptable_types(header)
-      header.to_s.downcase.split(',').each_with_object([]) do |entry, types|
-        type, *params = entry.split(';').map(&:strip)
+      entries = split_accept(header.to_s.downcase)
+      return nil if entries.nil?
+
+      entries.each_with_object([]) do |(type, *params), types|
         next if type.nil? || type.empty?
 
         weight = params.filter_map { |param| param.match(/\Aq\s*=\s*(.*)\z/m)&.[](1)&.strip }.last
@@ -109,6 +113,31 @@ module V7CMS
       end
     rescue StandardError
       nil
+    end
+
+    # Pieces of an Accept header: a quoted string (with backslash escapes), a
+    # run of anything else that is not a quote, comma or semicolon, or one
+    # delimiter. One pass over the string, so the time is linear.
+    ACCEPT_TOKEN = /"(?:[^"\\]|\\.)*"|[^",;]+|[,;]/m
+
+    # The header cut at commas into entries and at semicolons into parts, but
+    # only outside quoted strings (a quoted parameter value may hold both).
+    # Each part is stripped. Returns an array of entries, each an array of
+    # parts, or nil when a quote is never closed.
+    def split_accept(header)
+      entries = [[+'']]
+      scanner = StringScanner.new(header)
+      until scanner.eos?
+        token = scanner.scan(ACCEPT_TOKEN)
+        return nil if token.nil? # a quote that is never closed
+
+        case token
+        when ',' then entries << [+'']
+        when ';' then entries.last << +''
+        else entries.last.last << token
+        end
+      end
+      entries.map { |parts| parts.map(&:strip) }
     end
 
     # A 200 with a local Location makes Apache restart the request at that path,

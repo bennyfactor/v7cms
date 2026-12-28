@@ -340,6 +340,17 @@ module V7CMS
       require_login unless self.class.public_api_route?(request.request_method, routed_path)
     end
 
+    # Nothing a protected API route says may be stored by a cache, whatever the
+    # status. An after filter runs last (also for halts and error pages), so a
+    # route that sets its own cache_control cannot leave a protected response
+    # cacheable. The public routes keep what they send.
+    after do
+      next unless api_request?
+      next if self.class.public_api_route?(request.request_method, routed_path)
+
+      headers 'Cache-Control' => 'no-store'
+    end
+
     # Handle vanity URL redirects (for non-Apache deployments like Docker/Rack)
     # Apache handles these via .htaccess, but we need Sinatra fallback for Rack/Puma
     before do
@@ -2669,8 +2680,14 @@ module V7CMS
     # /404.html is answered by its route, never by a file in the public folder:
     # the builder's own request must render the page afresh, not copy a
     # public/404.html the site keeps for itself.
+    #
+    # Nor is a file ever served for an API request: Sinatra looks for a file
+    # before any `before` filter, so a public/api/posts would answer /api/posts
+    # without the login the filter asks for. The request goes on to the filter
+    # and the routes.
     def static!(*)
       return if request.path_info == '/404.html'
+      return if api_request?
 
       super
     end

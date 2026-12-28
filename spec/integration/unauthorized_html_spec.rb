@@ -163,6 +163,41 @@ RSpec.describe 'The answer to an API request without a login', type: :request do
       end
     end
 
+    describe 'quoted parameters' do
+      it 'does not split on a comma inside a quoted value' do
+        expect(html?('text/html, application/json;profile="a,b";q=0')).to be(true)
+      end
+
+      it 'does not read a q-value inside a quoted value' do
+        expect(html?('text/html;profile="a;q=0"')).to be(true)
+      end
+
+      it 'honours a backslash-escaped quote inside a quoted value' do
+        expect(html?('text/html;profile="a\"b,c", application/json;q=0')).to be(true)
+        expect(html?('text/html;profile="a\\\\", application/json;q=0')).to be(true)
+        expect(html?('text/html;profile="x\"y;q=0"')).to be(true)
+      end
+
+      it 'still reads a q-value after a quoted value' do
+        expect(html?('text/html;profile="a,b";q=0')).to be(false)
+      end
+
+      it 'gives JSON when a quote is never closed' do
+        expect_json_unauthorized(visit('/api/posts', { 'HTTP_ACCEPT' => 'text/html;profile="abc' }))
+        expect_json_unauthorized(visit('/api/posts', { 'HTTP_ACCEPT' => 'text/html, application/json;a="b,c' }))
+        expect_json_unauthorized(visit('/api/posts', { 'HTTP_ACCEPT' => 'text/html;a="b\"' }))
+      end
+
+      it 'copes with hostile input in linear time' do
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        ['"' * 10_240, '\\"' * 5_000, ',' * 10_240, 'text/html;a="' * 800, "text/html;a=\"#{'\\' * 10_000}"].each do |accept|
+          response = visit('/api/posts', { 'HTTP_ACCEPT' => accept })
+          expect(response.status).to eq(401)
+        end
+        expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 2
+      end
+    end
+
     it 'gives HTML to a browser address-bar request' do
       response = visit('/api/posts', browser)
       expect(response.status).to eq(401)

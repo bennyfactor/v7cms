@@ -4,7 +4,7 @@ Interactive API documentation is also available at `/api/docs` (Swagger UI, admi
 
 ## Login by default
 
-Every route under `/api/` requires an admin login unless it is on a short public list, kept in `V7CMS::Application::PUBLIC_API_ROUTES`. A route added later is protected without anyone adding a check to it. A request with no admin login gets `401`, and so does a path no route matches (so the API does not reveal which routes exist); with a login, an unknown path answers `404`. The public routes are:
+Every route under `/api/` requires an admin login unless it is on a short public list, kept in `V7CMS::Application::PUBLIC_API_ROUTES`. A route added later is protected without anyone adding a check to it. A request with no admin login gets `401`, and so does a path no route matches (so the API does not reveal which routes exist); with a login, an unknown path answers `404`. (Under Apache the generated `.htaccess` refuses some extensions, such as `.json`, `.yml` and `.rb`, before the request reaches the app, so `/api/anything.json` gets Apache's own 404 page whether or not the visitor is logged in. That returns no data and reveals nothing about which routes exist.) Every response to a protected API request, whatever its status, carries `Cache-Control: no-store`, and the app never serves a file from the public folder for an `/api/` address. The public routes are:
 
 | Method | Path | Why it is public |
 |--------|------|------------------|
