@@ -175,7 +175,23 @@ module V7CMS
     # replaced; such a name is skipped. Returns its path, written and mode 0755.
     def create_temp(content)
       file = create_exclusive('.index.fcgi', 0o755)
-      fill_temp(file, content)
+      keep_owner(fill_temp(file, content))
+    end
+
+    # A refreshed script must belong to whoever the old one belonged to: a
+    # server that runs scripts under suEXEC refuses one with another owner or
+    # group. This happens before the old file is copied or replaced, and a
+    # failure removes the new file and stops.
+    def keep_owner(temp)
+      return temp unless File.file?(path)
+
+      old = File.stat(path)
+      new = File.stat(temp)
+      File.chown(old.uid, old.gid, temp) unless new.uid == old.uid && new.gid == old.gid
+      temp
+    rescue SystemCallError => e
+      FileUtils.rm_f(temp)
+      raise Error, "could not give the new #{path} the old file's owner and group (#{e.message}). Nothing was changed."
     end
 
     # Opens a new file beside the target named "<stem>.<random hex>.tmp", with

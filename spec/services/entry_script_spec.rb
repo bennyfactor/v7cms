@@ -262,6 +262,49 @@ RSpec.describe V7CMS::EntryScript do
         expect(File.read(backup)).to eq(original)
       end
 
+      context 'when the old script belongs to someone else (the task is run by another account)' do
+        # Makes the old script look as if another account owns it; returns that
+        # account's [uid, gid].
+        def owned_by_someone_else
+          real = File.stat(target)
+          other = instance_double(File::Stat, mode: real.mode, gid: real.gid + 1, uid: real.uid + 1)
+          allow(File).to receive(:stat).and_call_original
+          allow(File).to receive(:stat).with(target).and_return(other)
+          [other.uid, other.gid]
+        end
+
+        before { owned_by_someone_else }
+
+        it 'gives the new script the old owner and group before anything is replaced' do
+          uid, gid = owned_by_someone_else
+          calls = []
+          allow(File).to receive(:chown) do |*ids, name|
+            stem = File.basename(name).sub(/\.[0-9a-f]{32}\.tmp\z/, '')
+            calls << [*ids, stem, File.read(target) == original, File.exist?(backup)]
+            1
+          end
+
+          script.refresh
+
+          expect(calls.first).to eq([uid, gid, '.index.fcgi', true, false])
+        end
+
+        it 'stops, changing nothing, when the owner cannot be kept' do
+          allow(File).to receive(:chown).and_raise(Errno::EPERM)
+
+          expect { script.refresh }.to raise_error(V7CMS::EntryScript::Error, a_string_including('owner', 'Nothing was changed'))
+
+          expect(File.read(target)).to eq(original)
+          expect(Dir.children(root)).to contain_exactly('index.fcgi')
+        end
+      end
+
+      it 'does not change ownership when the new script already has the old owner and group' do
+        expect(File).not_to receive(:chown).with(kind_of(Integer), kind_of(Integer), a_string_matching(/\.index\.fcgi\.[0-9a-f]+\.tmp\z/))
+
+        script.refresh
+      end
+
       context 'when the group cannot be set' do
         before do
           File.binwrite(backup, 'previous copy')
