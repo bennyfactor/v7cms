@@ -276,20 +276,62 @@ module V7CMS
         why: 'public comments on published posts (comments.js)' },
       { verb: 'POST', path: '/api/posts/:id/comments',
         why: 'visitors submit comments on published posts (comments.js); reCAPTCHA and moderation apply' },
-    ].each { |entry| entry[:matcher] = Mustermann.new(entry[:path]) }.each(&:freeze).freeze
+    ].each { |entry| entry[:matcher] = Mustermann.new(entry[:path], **mustermann_opts) }.each(&:freeze).freeze
 
+    # Matches the path the router sees (see #routed_path), anchored at both ends,
+    # with the same Mustermann type and options Sinatra compiles routes with.
     def self.public_api_route?(verb, path)
       verb = 'GET' if verb.to_s.upcase == 'HEAD'
       PUBLIC_API_ROUTES.any? { |entry| entry[:verb] == verb.to_s.upcase && !entry[:matcher].match(path).nil? }
+    rescue StandardError
+      false
+    end
+
+    # What is under /api, decided by the router's own matcher: a literal
+    # character in a Sinatra route also matches its percent-encoded form
+    # (/%61pi/settings reaches GET /api/settings), so a plain prefix test on the
+    # raw path would let those through. Built the way Sinatra builds routes.
+    API_PATTERNS = ['/api', '/api/*'].map { |path| Mustermann.new(path, **mustermann_opts) }.freeze
+
+    # Rounds of percent-decoding the second check makes before it gives up and
+    # treats the path as an API path.
+    API_DECODE_ROUNDS = 5
+
+    # The path the router matches routes against (Sinatra's process_route).
+    def routed_path
+      route = request.path_info
+      route = '/' if route.empty? && !settings.empty_path_info?
+      route = route[0..-2] if !settings.strict_paths? && route != '/' && route.end_with?('/')
+      route
+    end
+
+    # Whether this request is under /api, by either of two independent checks:
+    # the router's matcher, or the path percent-decoded until it stops changing.
+    # Over-matching only costs a 401 on a path that was no API route; anything
+    # that goes wrong counts as an API request.
+    def api_request?
+      return true if API_PATTERNS.any? { |pattern| pattern.match(routed_path) }
+
+      path = request.path_info
+      API_DECODE_ROUNDS.times do
+        return true if path == '/api' || path.start_with?('/api/')
+
+        decoded = Rack::Utils.unescape_path(path)
+        return false if decoded == path
+
+        path = decoded
+      end
+      true
+    rescue StandardError
+      true
     end
 
     # Runs before route matching, so an unknown /api/ path is answered 401 too
     # and the API does not reveal which routes exist.
     before do
-      path = request.path_info
-      next unless path == '/api' || path.start_with?('/api/')
+      next unless api_request?
 
-      require_login unless self.class.public_api_route?(request.request_method, path)
+      require_login unless self.class.public_api_route?(request.request_method, routed_path)
     end
 
     # Handle vanity URL redirects (for non-Apache deployments like Docker/Rack)
@@ -2558,7 +2600,7 @@ module V7CMS
       elsif body.nil? || body.empty? || (body.is_a?(Array) && body.first.to_s.empty?)
         # Only set default 404 response if the route didn't already set a body
         # (This preserves custom 404 responses from halt 404, json(...))
-        if request_path.start_with?('/api/')
+        if api_request?
           content_type :json
           { error: 'Not found' }.to_json
         else
@@ -2577,7 +2619,7 @@ module V7CMS
     # Every condition for answering an HTML 404 by handing it to Apache, so no
     # route can forget one. See hand_back_not_found.
     def hand_back_not_found?
-      return false if request.path_info.start_with?('/api/')
+      return false if api_request?
       return false if response.content_type.to_s.include?('json')
       return false if env['v7cms.static_build']
       return false unless env['SERVER_SOFTWARE'].to_s.include?('Apache')
