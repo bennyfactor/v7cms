@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'fileutils'
+require 'securerandom'
 
 module V7CMS
   # The site's index.fcgi, the script Apache starts for FastCGI. It is made once
@@ -18,6 +19,8 @@ module V7CMS
     # .htaccess rules already refuse to serve (a copy ending in ".previous"
     # would not be, and Apache would take the ".fcgi" in its name as a handler).
     BACKUP_NAME = 'index.fcgi.bak'
+    # How many random names are tried for the temporary file.
+    TEMP_ATTEMPTS = 10
 
     # The entry script number in a script's text, or nil.
     def self.number(text)
@@ -50,10 +53,8 @@ module V7CMS
       content = content_for(existing)
       return already_current(content) if raw == content.b
 
-      lines = []
-      lines << saved_copy(raw) if raw
-      write_atomically(content)
-      lines.unshift(summary(existing, content))
+      lines = [summary(existing, content)]
+      write_atomically(content) { lines << saved_copy(raw) if raw }
       lines.join("\n")
     end
 
@@ -83,12 +84,18 @@ module V7CMS
       end
     end
 
-    # Keeps the file being replaced, as a plain file that cannot be executed.
+    # Keeps the file being replaced, as a plain file that cannot be executed and
+    # that nobody can read who could not read the original: its permission bits
+    # without the execute bits. It is created with those bits and never replaces
+    # or follows an entry that appears at the name after the old copy is removed.
     def saved_copy(raw)
+      mode = File.stat(path).mode & 0o666
       FileUtils.rm_f(backup_path) # not through a link that may stand there
-      File.open(backup_path, File::WRONLY | File::CREAT | File::EXCL, 0o644) { |file| file.write(raw) }
-      File.chmod(0o644, backup_path)
-      "The old file was saved as #{backup_path} (mode 0644; delete it when you no longer need it)"
+      File.open(backup_path, File::WRONLY | File::CREAT | File::EXCL, mode) do |file|
+        file.chmod(mode) # the umask may have cleared bits at creation
+        file.write(raw)
+      end
+      "The old file was saved as #{backup_path} (mode #{format('%04o', mode)}; delete it when you no longer need it)"
     end
 
     # The file's text without a byte order mark, or nil when it is not valid
@@ -122,13 +129,42 @@ module V7CMS
       text.sub(/\A[^\n]*\n?/) { "#{first.chomp}\n" }
     end
 
+    # Writes the content to a new temporary file beside the target, yields (so
+    # the old file can be kept first), and renames the temporary file over it.
+    # Only a file this call created is ever removed.
     def write_atomically(content)
-      temp = File.join(File.dirname(path), ".index.fcgi.#{Process.pid}.tmp")
-      File.write(temp, content)
-      File.chmod(0o755, temp)
+      temp = create_temp(content)
+      yield
       File.rename(temp, path)
     ensure
-      FileUtils.rm_f(temp) if temp && File.exist?(temp)
+      FileUtils.rm_f(temp) if temp
+    end
+
+    # A new file with an unpredictable name, created with O_EXCL so that nothing
+    # already standing at the name (a symbolic link included) is followed or
+    # replaced; such a name is skipped. Returns its path, written and mode 0755.
+    def create_temp(content)
+      TEMP_ATTEMPTS.times do
+        name = File.join(File.dirname(path), ".index.fcgi.#{SecureRandom.hex(16)}.tmp")
+        file = begin
+          File.open(name, File::WRONLY | File::CREAT | File::EXCL, 0o755)
+        rescue Errno::EEXIST
+          next
+        end
+        return fill_temp(file, name, content)
+      end
+      raise Error, "could not create a temporary file in #{File.dirname(path)}. Nothing was changed."
+    end
+
+    def fill_temp(file, name, content)
+      file.chmod(0o755) # the umask may have cleared bits at creation
+      file.write(content)
+      file.close
+      name
+    rescue Exception # rubocop:disable Lint/RescueException
+      file.close unless file.closed?
+      FileUtils.rm_f(name)
+      raise
     end
   end
 end

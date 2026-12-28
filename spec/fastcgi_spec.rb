@@ -202,12 +202,98 @@ RSpec.describe V7CMS::FastCGI do
           stream.write('one ')
           stream << 'two '
           stream.flush
-          stream.close
           stream.write(stream.closed? ? 'closed' : 'open')
+          stream.close
         end
       end.new
 
-      expect(serve(ok_app({}, body))).to end_with("\r\n\r\none two closed")
+      expect(serve(ok_app({}, body))).to end_with("\r\n\r\none two open")
+    end
+
+    describe 'the stream a streaming body writes to' do
+      def stream_for(request = build_request)
+        described_class::Stream.new(request.out)
+      end
+
+      it 'responds to every method the Rack SPEC lists' do
+        expect(stream_for).to respond_to(:read, :write, :<<, :flush, :close, :close_read, :close_write, :closed?)
+      end
+
+      it 'reads nothing: nil, and IOError once the read side is closed' do
+        stream = stream_for
+
+        expect(stream.read).to be_nil
+        expect(stream.read(10, +'')).to be_nil
+        stream.close_read
+        expect { stream.read }.to raise_error(IOError, 'closed stream')
+      end
+
+      it 'close_read closes only the read side' do
+        request = build_request
+        stream = stream_for(request)
+        stream.close_read
+
+        expect(stream).not_to be_closed
+        expect(stream.write('x')).to eq(1)
+        expect(request.out.string).to eq('x')
+      end
+
+      it 'close_write flushes, closes the write side and leaves the read side' do
+        request = build_request
+        stream = stream_for(request)
+        expect(request.out).to receive(:flush).and_call_original
+        stream.close_write
+
+        expect(stream).not_to be_closed
+        expect(stream.read).to be_nil
+        expect { stream.write('x') }.to raise_error(IOError, 'closed stream')
+      end
+
+      it 'is closed once both sides are, in either order, and closing twice is harmless' do
+        stream = stream_for
+        stream.close_write
+        stream.close_read
+        stream.close
+
+        expect(stream).to be_closed
+        other = stream_for
+        other.close
+        other.close
+        expect(other).to be_closed
+      end
+
+      it 'raises IOError from write, <<, flush and read once the stream is closed' do
+        stream = stream_for
+        stream.close
+
+        expect { stream.write('x') }.to raise_error(IOError, 'closed stream')
+        expect { stream << 'x' }.to raise_error(IOError, 'closed stream')
+        expect { stream.flush }.to raise_error(IOError, 'closed stream')
+        expect { stream.read }.to raise_error(IOError, 'closed stream')
+      end
+
+      it 'does not close the underlying out stream, and finish still ends the response' do
+        request = build_request
+        serve(ok_app({}, :close.to_proc), request)
+
+        expect(request.out).not_to be_closed
+        expect(request.finished).to eq(1)
+      end
+
+      it 'logs a body that writes after closing, keeps what was sent and survives' do
+        body = lambda { |stream|
+          stream.write('before ')
+          stream.close
+          stream.write('after')
+        }
+        request = build_request
+        out = nil
+
+        expect { out = serve(ok_app({}, body), request) }.not_to raise_error
+        expect(out).to start_with("Status: 200\r\n").and end_with('before ')
+        expect(request.err.string).to include('IOError', 'closed stream')
+        expect(request.finished).to eq(1)
+      end
     end
 
     it 'does not let the body close the underlying out stream' do
@@ -273,6 +359,39 @@ RSpec.describe V7CMS::FastCGI do
       serve(ok_app({}, body))
 
       expect(closed).to be(true)
+    end
+
+    [NotImplementedError, LoadError].each do |error_class|
+      it "logs a body whose close raises #{error_class}, and does not raise" do
+        body = Class.new do
+          define_method(:each) { |&block| block.call('x') }
+          define_method(:close) { raise error_class, 'no close' }
+        end.new
+        request = build_request
+
+        expect { serve(ok_app({}, body), request) }.not_to raise_error
+        expect(request.err.string).to include(error_class.name, 'no close')
+        expect(request.finished).to eq(1)
+      end
+    end
+
+    it 'does not swallow an Interrupt from the body close, and still finishes the request' do
+      body = Class.new do
+        define_method(:each) { |&block| block.call('x') }
+        define_method(:close) { raise Interrupt }
+      end.new
+      request = build_request
+
+      expect { serve(ok_app({}, body), request) }.to raise_error(Interrupt)
+      expect(request.finished).to eq(1)
+    end
+
+    it 'logs a ScriptError from finish and does not raise' do
+      request = build_request
+      allow(request).to receive(:finish).and_raise(NotImplementedError, 'gone')
+
+      expect { serve(ok_app, request) }.not_to raise_error
+      expect(request.err.string).to include('NotImplementedError', 'gone')
     end
 
     it 'does not swallow Interrupt, but still finishes the request' do
@@ -494,8 +613,26 @@ RSpec.describe V7CMS::FastCGI do
       expect(out.b).to include("x-a: caf\u00e9 \u2603\tend\r\n".b, 'x-b: a, b; c="d"'.b)
     end
 
-    it 'still writes nothing for an empty string value' do
-      expect(serve(ok_app({ 'x-a' => '', 'x-b' => 'y' }))).to eq("Status: 200\r\nx-b: y\r\n\r\nhi")
+    it 'writes an empty string value as an empty value' do
+      expect(serve(ok_app({ 'x-a' => '', 'x-b' => 'y' }))).to eq("Status: 200\r\nx-a: \r\nx-b: y\r\n\r\nhi")
+    end
+
+    it 'writes an empty item of an array as an empty value' do
+      expect(serve(ok_app({ 'x-a' => ['a', ''] }))).to include("x-a: a\r\nx-a: \r\n\r\n")
+    end
+
+    it 'does not add an empty line for a value that only ends with a newline' do
+      out = serve(ok_app({ 'x-a' => "a\n" }))
+
+      expect(out).to eq("Status: 200\r\nx-a: a\r\n\r\nhi")
+    end
+
+    it 'writes one empty line for a value that is only a newline' do
+      expect(serve(ok_app({ 'x-a' => "\n" }))).to eq("Status: 200\r\nx-a: \r\n\r\nhi")
+    end
+
+    it 'writes a value of only removed control characters as an empty value' do
+      expect(serve(ok_app({ 'x-a' => "\0\x01" }))).to include("x-a: \r\n")
     end
 
     it 'does not crash on a value with invalid UTF-8 bytes' do

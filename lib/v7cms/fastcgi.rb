@@ -32,15 +32,25 @@ module V7CMS
       end
     end
 
-    # What a streaming body (one that responds to call, not each) writes to.
-    # Closing it does not close the FastCGI stream, which finish ends.
+    # What a streaming body (one that responds to call, not each) writes to. It
+    # behaves like an IO: after close_write (or close) writes raise IOError, and
+    # after close_read (or close) so does read. Closing it does not close the
+    # FastCGI stream, which finish ends. There is nothing to read from a response.
     class Stream
       def initialize(out)
         @out = out
-        @closed = false
+        @read_closed = false
+        @write_closed = false
+      end
+
+      def read(*)
+        raise IOError, 'closed stream' if @read_closed
+
+        nil
       end
 
       def write(*parts)
+        check_writable
         parts.sum do |part|
           text = part.to_s
           @out.print(text)
@@ -54,16 +64,35 @@ module V7CMS
       end
 
       def flush
+        check_writable
         @out.flush
         self
       end
 
+      def close_read
+        @read_closed = true
+        nil
+      end
+
+      def close_write
+        flush unless @write_closed
+        @write_closed = true
+        nil
+      end
+
       def close
-        @closed = true
+        close_write
+        close_read
       end
 
       def closed?
-        @closed
+        @read_closed && @write_closed
+      end
+
+      private
+
+      def check_writable
+        raise IOError, 'closed stream' if @write_closed
       end
     end
 
@@ -122,14 +151,22 @@ module V7CMS
         status, headers, state[:body] = app.call(env)
         write_response(request.out, header_block(status, headers), state)
       rescue Exception => e # rubocop:disable Lint/RescueException
-        if e.is_a?(SignalException) || e.is_a?(SystemExit) || e.is_a?(NoMemoryError)
-          log_error(request, e)
-          raise
-        end
-
-        report(request, e, state[:started])
+        survive(request, e)
+        report(request, state[:started])
       ensure
         close_quietly(request, state[:body])
+      end
+
+      # The one rule for every rescue in the handler: the error is logged, and
+      # only an interrupt, a signal, an exit or running out of memory is raised
+      # again. Anything else, a ScriptError included, must not end the process.
+      def survive(request, error)
+        log_error(request, error)
+        raise error if fatal?(error)
+      end
+
+      def fatal?(error)
+        error.is_a?(SignalException) || error.is_a?(SystemExit) || error.is_a?(NoMemoryError)
       end
 
       # The header block is complete before this is called; from the print on,
@@ -143,8 +180,8 @@ module V7CMS
 
       def close_quietly(request, thing)
         thing.close if thing.respond_to?(:close)
-      rescue StandardError => e
-        log_error(request, e)
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        survive(request, e)
       end
 
       # The input is closed, and the request finished, whatever happened before.
@@ -156,8 +193,8 @@ module V7CMS
 
       def finish_quietly(request)
         request.finish
-      rescue StandardError => e
-        log_error(request, e) # the client has gone
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        survive(request, e) # the client has gone
       end
 
       # The whole header block, so a failure while making it writes nothing.
@@ -168,10 +205,20 @@ module V7CMS
           next if key.start_with?('rack.') || !valid_key?(key)
 
           Array(values).each do |value|
-            value.to_s.b.split(/\r?\n/).each { |line| block << key.b << ': ' << clean(line) << "\r\n" }
+            lines(value).each { |line| block << key.b << ': ' << clean(line) << "\r\n" }
           end
         end
         block << "\r\n"
+      end
+
+      # One entry per line of a value, an empty value being one empty line. A
+      # final line break ends the last line, it does not start another.
+      def lines(value)
+        parts = value.to_s.b.split(/\r?\n/, -1)
+        return [''.b] if parts.empty?
+
+        parts.pop if parts.length > 1 && parts.last.empty?
+        parts
       end
 
       # A header name is a token: no control character, space or colon.
@@ -196,21 +243,21 @@ module V7CMS
         end
       end
 
-      def report(request, error, started)
-        log_error(request, error)
+      def report(request, started)
         return if started
 
         request.out.print "Status: 500\r\nContent-Type: text/plain\r\n\r\nInternal Server Error"
         request.out.flush
-      rescue StandardError
-        nil # the client has gone; nothing more can be done
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        raise e if fatal?(e)
+        # the client has gone; nothing more can be done
       end
 
       def log_error(request, error)
         lines = Array(error.backtrace).first(BACKTRACE_LINES)
         request.err.puts("[v7cms fastcgi] #{error.class}: #{error.message}", *lines)
-      rescue StandardError
-        nil
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        raise e if fatal?(e) # a broken error stream is not worth ending the process for
       end
     end
   end

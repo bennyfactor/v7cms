@@ -115,7 +115,7 @@ RSpec.describe V7CMS::EntryScript do
       expect(Dir.children(root)).to contain_exactly('index.fcgi', 'index.fcgi.bak')
     end
 
-    it 'saves the old file beside it as index.fcgi.bak, mode 0644, and says so' do
+    it 'saves the old file beside it as index.fcgi.bak, without execute bits, and says so' do
       File.write(target, old_script('#!/home/site/ruby'))
       File.chmod(0o755, target)
 
@@ -124,17 +124,37 @@ RSpec.describe V7CMS::EntryScript do
       backup = File.join(root, 'index.fcgi.bak')
       expect(File.read(backup)).to eq(old_script('#!/home/site/ruby'))
       expect(File.stat(backup).mode & 0o777).to eq(0o644)
-      expect(result).to include('Updated').and include("was saved as #{backup}")
+      expect(result).to include('Updated').and include("was saved as #{backup}").and include('mode 0644')
     end
 
-    it 'overwrites an older copy' do
+    umasks = [0o077, 0o000].freeze
+    { 0o755 => 0o644, 0o700 => 0o600, 0o600 => 0o600, 0o750 => 0o640 }.each do |original, expected|
+      umasks.each do |umask|
+        it format('gives the copy of a %<o>04o original mode %<e>04o under umask %<u>04o', o: original, e: expected, u: umask) do
+          File.write(target, old_script('#!/opt/ruby'))
+          File.chmod(original, target)
+          previous = File.umask(umask)
+          begin
+            result = script.refresh
+          ensure
+            File.umask(previous)
+          end
+
+          expect(File.stat(File.join(root, 'index.fcgi.bak')).mode & 0o7777).to eq(expected)
+          expect(result).to include(format('mode %04o', expected))
+        end
+      end
+    end
+
+    it 'overwrites an older copy, and gives it the original\'s permissions, not the older copy\'s' do
       File.write(File.join(root, 'index.fcgi.bak'), 'much older')
-      File.chmod(0o600, File.join(root, 'index.fcgi.bak'))
+      File.chmod(0o666, File.join(root, 'index.fcgi.bak'))
       File.write(target, old_script('#!/opt/ruby'))
+      File.chmod(0o700, target)
       script.refresh
 
       expect(File.read(File.join(root, 'index.fcgi.bak'))).to eq(old_script('#!/opt/ruby'))
-      expect(File.stat(File.join(root, 'index.fcgi.bak')).mode & 0o777).to eq(0o644)
+      expect(File.stat(File.join(root, 'index.fcgi.bak')).mode & 0o777).to eq(0o600)
     end
 
     it 'does not write through a symbolic link that stands where the copy goes' do
@@ -216,6 +236,86 @@ RSpec.describe V7CMS::EntryScript do
       script.refresh
 
       expect(File.read(target).lines.first).to eq("#!/opt/ruby\n")
+    end
+
+    describe 'the temporary file' do
+      def victim
+        File.join(root, 'victim')
+      end
+
+      before do
+        File.write(target, old_script('#!/opt/ruby'))
+        File.write(victim, 'keep me')
+        File.chmod(0o600, victim)
+      end
+
+      def plant_link(name)
+        File.symlink(victim, File.join(root, ".index.fcgi.#{name}.tmp"))
+      end
+
+      it 'has an unpredictable name' do
+        names = []
+        allow(File).to receive(:rename).and_wrap_original do |original, from, to|
+          names << File.basename(from)
+          original.call(from, to)
+        end
+        script.refresh
+
+        expect(names.first).to match(/\A\.index\.fcgi\.[0-9a-f]{16,}\.tmp\z/)
+        expect(names.first).not_to include(Process.pid.to_s)
+      end
+
+      it 'never writes through a symbolic link planted at the name, and uses another name' do
+        allow(SecureRandom).to receive(:hex).and_return('fixed', 'second')
+        plant_link('fixed')
+
+        script.refresh
+
+        expect(File.read(victim)).to eq('keep me')
+        expect(File.stat(victim).mode & 0o777).to eq(0o600)
+        expect(File.read(target)).to include('V7CMS::FastCGI.run')
+        expect(File.symlink?(File.join(root, '.index.fcgi.fixed.tmp'))).to be(true)
+        expect(Dir.children(root)).to contain_exactly('index.fcgi', 'index.fcgi.bak', 'victim', '.index.fcgi.fixed.tmp')
+      end
+
+      it 'fails cleanly, changing nothing, when every name it tries is taken' do
+        allow(SecureRandom).to receive(:hex).and_return('fixed')
+        plant_link('fixed')
+
+        expect { script.refresh }.to raise_error(V7CMS::EntryScript::Error, a_string_including('temporary'))
+
+        expect(File.read(victim)).to eq('keep me')
+        expect(File.stat(victim).mode & 0o777).to eq(0o600)
+        expect(File.read(target)).to eq(old_script('#!/opt/ruby'))
+        expect(Dir.children(root)).to contain_exactly('index.fcgi', 'victim', '.index.fcgi.fixed.tmp')
+      end
+
+      it 'does not remove a file it did not create when the write fails' do
+        allow(SecureRandom).to receive(:hex).and_return('fixed')
+        File.write(File.join(root, '.index.fcgi.fixed.tmp'), 'not mine')
+        expect { script.refresh }.to raise_error(V7CMS::EntryScript::Error)
+
+        expect(File.read(File.join(root, '.index.fcgi.fixed.tmp'))).to eq('not mine')
+      end
+
+      it 'is mode 0755 whatever the umask, and is gone after the rename' do
+        previous = File.umask(0o077)
+        begin
+          script.refresh
+        ensure
+          File.umask(previous)
+        end
+
+        expect(File.stat(target).mode & 0o777).to eq(0o755)
+        expect(Dir.children(root)).to contain_exactly('index.fcgi', 'index.fcgi.bak', 'victim')
+      end
+
+      it 'is removed when the content cannot be written' do
+        allow(File).to receive(:rename).and_raise(Errno::EACCES)
+
+        expect { script.refresh }.to raise_error(Errno::EACCES)
+        expect(Dir.children(root)).to contain_exactly('index.fcgi', 'index.fcgi.bak', 'victim')
+      end
     end
 
     it 'refuses when index.fcgi is a symbolic link, and changes nothing' do
