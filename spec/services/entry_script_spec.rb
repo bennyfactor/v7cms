@@ -101,17 +101,21 @@ RSpec.describe V7CMS::EntryScript do
     it 'writes a temporary file in the same directory and renames it into place' do
       File.write(target, old_script('#!/usr/bin/ruby'))
       content_at_rename = nil
+      renames = []
       allow(File).to receive(:rename).and_wrap_original do |original, from, to|
-        content_at_rename = File.read(to)
+        renames << to
         expect(File.dirname(from)).to eq(File.dirname(to))
-        expect(File.read(from)).to include('V7CMS::FastCGI.run')
+        if to == target
+          content_at_rename = File.read(to)
+          expect(File.read(from)).to include('V7CMS::FastCGI.run')
+        end
         original.call(from, to)
       end
 
       script.refresh
 
+      expect(renames).to eq([File.join(root, 'index.fcgi.bak'), target])
       expect(content_at_rename).to include("puts 'old'")
-      expect(File.read(target)).to include('V7CMS::FastCGI.run')
       expect(Dir.children(root)).to contain_exactly('index.fcgi', 'index.fcgi.bak')
     end
 
@@ -181,6 +185,134 @@ RSpec.describe V7CMS::EntryScript do
 
       expect { script.refresh }.to raise_error(SystemCallError)
       expect(File.read(target)).to include("puts 'old'")
+    end
+
+    describe 'saving the old file' do
+      def backup
+        File.join(root, 'index.fcgi.bak')
+      end
+
+      def original
+        old_script('#!/opt/ruby')
+      end
+
+      before do
+        File.write(target, original)
+        File.chmod(0o750, target)
+      end
+
+      # Runs the block (given the new file's path) for each file opened at a staging name.
+      def on_staging_file
+        allow(File).to receive(:open).and_wrap_original do |open, name, *args, &block|
+          file = open.call(name, *args, &block)
+          yield file, name if block.nil? && File.basename(name).start_with?('.index.fcgi.bak.')
+          file
+        end
+      end
+
+      def staging_names
+        Dir.children(root).grep(/\A\.index\.fcgi\.bak\./)
+      end
+
+      it 'keeps the previous copy byte for byte, and leaves no staging file, when writing the new one fails' do
+        File.binwrite(backup, "previous \xFF copy".b)
+        on_staging_file do |file, _name|
+          allow(file).to receive(:write) do
+            file.syswrite('par')
+            raise Errno::ENOSPC
+          end
+        end
+
+        expect { script.refresh }.to raise_error(Errno::ENOSPC)
+
+        expect(File.binread(backup)).to eq("previous \xFF copy".b)
+        expect(staging_names).to be_empty
+        expect(File.read(target)).to eq(original)
+        expect(Dir.children(root)).to contain_exactly('index.fcgi', 'index.fcgi.bak')
+      end
+
+      it 'creates the staging file with mode 0600 whatever the umask' do
+        modes = []
+        on_staging_file { |_file, name| modes << (File.stat(name).mode & 0o777) }
+        previous = File.umask(0o000)
+        begin
+          script.refresh
+        ensure
+          File.umask(previous)
+        end
+
+        expect(modes).to eq([0o600])
+        expect(File.stat(backup).mode & 0o777).to eq(0o640)
+      end
+
+      it 'sets the group of the staging file to the original\'s before any content is written' do
+        gid = File.stat(target).gid
+        seen = []
+        allow(File).to receive(:chown).and_wrap_original do |chown, *args|
+          seen << [args, File.size(args.last), File.stat(args.last).mode & 0o777]
+          chown.call(*args)
+        end
+
+        script.refresh
+
+        expect(seen.map(&:first)).to include([nil, gid, seen.first.first.last])
+        expect(seen.first[1]).to eq(0)
+        expect(seen.first[2]).to eq(0o600)
+        expect(File.basename(seen.first.first.last)).to start_with('.index.fcgi.bak.')
+        expect(File.read(backup)).to eq(original)
+      end
+
+      context 'when the group cannot be set' do
+        before do
+          File.binwrite(backup, 'previous copy')
+          allow(File).to receive(:chown).and_raise(Errno::EPERM)
+        end
+
+        it 'stops, changing nothing, when it differs from the original\'s' do
+          real = File.stat(target)
+          other = instance_double(File::Stat, mode: real.mode, gid: real.gid + 1, uid: real.uid)
+          allow(File).to receive(:stat).and_call_original
+          allow(File).to receive(:stat).with(target).and_return(other)
+
+          expect { script.refresh }.to raise_error(V7CMS::EntryScript::Error, a_string_including('group', 'Nothing was changed'))
+
+          expect(File.read(backup)).to eq('previous copy')
+          expect(File.read(target)).to eq(original)
+          expect(Dir.children(root)).to contain_exactly('index.fcgi', 'index.fcgi.bak')
+        end
+
+        it 'carries on when it already matches the original\'s' do
+          result = script.refresh
+
+          expect(File.read(backup)).to eq(original)
+          expect(File.read(target)).to include('V7CMS::FastCGI.run')
+          expect(result).to include('was saved as')
+          expect(Dir.children(root)).to contain_exactly('index.fcgi', 'index.fcgi.bak')
+        end
+      end
+
+      it 'replaces a symbolic link at the copy\'s name, never writing through it' do
+        elsewhere = File.join(root, 'elsewhere')
+        File.write(elsewhere, 'keep me')
+        File.symlink(elsewhere, backup)
+
+        script.refresh
+
+        expect(File.symlink?(backup)).to be(false)
+        expect(File.read(backup)).to eq(original)
+        expect(File.read(elsewhere)).to eq('keep me')
+      end
+
+      it 'does not remove a file it did not create at the staging name' do
+        allow(SecureRandom).to receive(:hex).and_return('first', 'fixed')
+        File.write(File.join(root, '.index.fcgi.bak.fixed.tmp'), 'not mine')
+
+        expect { script.refresh }.to raise_error(V7CMS::EntryScript::Error, a_string_including('temporary'))
+
+        expect(File.read(File.join(root, '.index.fcgi.bak.fixed.tmp'))).to eq('not mine')
+        expect(File.read(target)).to eq(original)
+        expect(Dir.children(root)).to contain_exactly('index.fcgi', '.index.fcgi.bak.fixed.tmp')
+      end
     end
 
     it 'strips a UTF-8 byte order mark before the shebang, keeps the shebang and does not write the mark back' do
@@ -253,16 +385,27 @@ RSpec.describe V7CMS::EntryScript do
         File.symlink(victim, File.join(root, ".index.fcgi.#{name}.tmp"))
       end
 
-      it 'has an unpredictable name' do
+      it 'has a name made of SecureRandom.hex' do
+        names = []
+        allow(SecureRandom).to receive(:hex).and_return('0123456789abcdef0123456789abcdef', 'fedcba9876543210fedcba9876543210')
+        allow(File).to receive(:rename).and_wrap_original do |original, from, to|
+          names << File.basename(from) if to == target
+          original.call(from, to)
+        end
+        script.refresh
+
+        expect(names).to eq(['.index.fcgi.0123456789abcdef0123456789abcdef.tmp'])
+      end
+
+      it 'has a name in the shape of a random hexadecimal token' do
         names = []
         allow(File).to receive(:rename).and_wrap_original do |original, from, to|
-          names << File.basename(from)
+          names << File.basename(from) if to == target
           original.call(from, to)
         end
         script.refresh
 
         expect(names.first).to match(/\A\.index\.fcgi\.[0-9a-f]{16,}\.tmp\z/)
-        expect(names.first).not_to include(Process.pid.to_s)
       end
 
       it 'never writes through a symbolic link planted at the name, and uses another name' do
@@ -310,11 +453,23 @@ RSpec.describe V7CMS::EntryScript do
         expect(Dir.children(root)).to contain_exactly('index.fcgi', 'index.fcgi.bak', 'victim')
       end
 
-      it 'is removed when the content cannot be written' do
+      it 'is removed when it cannot be renamed into place, leaving the saved copy' do
+        allow(File).to receive(:rename).and_wrap_original do |original, from, to|
+          raise Errno::EACCES if to == target
+
+          original.call(from, to)
+        end
+
+        expect { script.refresh }.to raise_error(Errno::EACCES)
+        expect(File.read(target)).to eq(old_script('#!/opt/ruby'))
+        expect(Dir.children(root)).to contain_exactly('index.fcgi', 'index.fcgi.bak', 'victim')
+      end
+
+      it 'is removed when nothing can be renamed' do
         allow(File).to receive(:rename).and_raise(Errno::EACCES)
 
         expect { script.refresh }.to raise_error(Errno::EACCES)
-        expect(Dir.children(root)).to contain_exactly('index.fcgi', 'index.fcgi.bak', 'victim')
+        expect(Dir.children(root)).to contain_exactly('index.fcgi', 'victim')
       end
     end
 

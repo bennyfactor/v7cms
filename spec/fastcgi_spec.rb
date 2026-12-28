@@ -211,21 +211,117 @@ RSpec.describe V7CMS::FastCGI do
     end
 
     describe 'the stream a streaming body writes to' do
-      def stream_for(request = build_request)
-        described_class::Stream.new(request.out)
+      def stream_for(request = build_request, input: StringIO.new)
+        described_class::Stream.new(request.out, input)
       end
 
       it 'responds to every method the Rack SPEC lists' do
         expect(stream_for).to respond_to(:read, :write, :<<, :flush, :close, :close_read, :close_write, :closed?)
       end
 
-      it 'reads nothing: nil, and IOError once the read side is closed' do
-        stream = stream_for
+      describe '#read' do
+        let(:input) { Rack::RewindableInput.new(StringIO.new('hello world')) }
+        let(:stream) { stream_for(input: input) }
 
-        expect(stream.read).to be_nil
-        expect(stream.read(10, +'')).to be_nil
-        stream.close_read
-        expect { stream.read }.to raise_error(IOError, 'closed stream')
+        it 'returns the rest of the input as a String with no length' do
+          expect(stream.read).to eq('hello world')
+          expect(stream.read).to eq('')
+        end
+
+        it 'returns up to n bytes, nil at the end, and an empty String for read(0)' do
+          expect(stream.read(0)).to eq('')
+          expect(stream.read(5)).to eq('hello')
+          expect(stream.read(100)).to eq(' world')
+          expect(stream.read(5)).to be_nil
+          expect(stream.read(0)).to eq('')
+        end
+
+        it 'fills and returns the buffer for read(n, buffer)' do
+          buffer = +'old'
+
+          expect(stream.read(5, buffer)).to equal(buffer)
+          expect(buffer).to eq('hello')
+        end
+
+        it 'empties the buffer and returns nil for read(n, buffer) at the end' do
+          stream.read
+          buffer = +'old'
+
+          expect(stream.read(5, buffer)).to be_nil
+          expect(buffer).to eq('')
+        end
+
+        it 'fills and returns the buffer for read(nil, buffer), emptying it at the end' do
+          buffer = +'old'
+
+          expect(stream.read(nil, buffer)).to equal(buffer)
+          expect(buffer).to eq('hello world')
+          expect(stream.read(nil, buffer)).to equal(buffer)
+          expect(buffer).to eq('')
+        end
+
+        it 'reads from the object the app was given as rack.input' do
+          seen = nil
+          body = lambda { |s|
+            seen = s.read
+          }
+          serve(ok_app({}, body), build_request(env: { 'REQUEST_METHOD' => 'POST' }, body: 'posted'))
+
+          expect(seen).to eq('posted')
+        end
+
+        it 'reads an empty String from a stream without an input' do
+          bare = described_class::Stream.new(StringIO.new)
+
+          expect(bare.read).to eq('')
+          expect(bare.read(3)).to be_nil
+        end
+
+        it 'raises IOError after close_read, and after close' do
+          stream.close_read
+          expect { stream.read }.to raise_error(IOError, 'closed stream')
+          expect { stream_for(input: input).tap(&:close).read(1) }.to raise_error(IOError, 'closed stream')
+        end
+
+        it 'does not close the input when close_read or close is called' do
+          stream.close_read
+          stream.close
+
+          expect(input.read).to eq('hello world')
+        end
+      end
+
+      it 'echoes the POST body a streaming body reads from its stream' do
+        body = lambda { |s|
+          s.write('you sent: ')
+          while (chunk = s.read(4))
+            s.write(chunk)
+          end
+        }
+        request = build_request(env: { 'REQUEST_METHOD' => 'POST', 'CONTENT_LENGTH' => '12' }, body: 'name=Ben+Lamb')
+
+        expect(serve(ok_app({}, body), request)).to end_with("\r\n\r\nyou sent: name=Ben+Lamb")
+      end
+
+      it 'leaves the handler\'s input open for the handler to close when the body closes the stream' do
+        rewindable = Rack::RewindableInput.new(StringIO.new('x'))
+        allow(Rack::RewindableInput).to receive(:new).and_return(rewindable)
+        closes = 0
+        allow(rewindable).to receive(:close).and_wrap_original do |close|
+          closes += 1
+          close.call
+        end
+        closes_after_stream_close = nil
+        body = lambda { |s|
+          s.read
+          s.close
+          closes_after_stream_close = closes
+        }
+
+        serve(ok_app({}, body), build_request(body: 'x'))
+
+        expect(closes_after_stream_close).to eq(0)
+        expect(closes).to eq(1)
       end
 
       it 'close_read closes only the read side' do
@@ -245,7 +341,7 @@ RSpec.describe V7CMS::FastCGI do
         stream.close_write
 
         expect(stream).not_to be_closed
-        expect(stream.read).to be_nil
+        expect(stream.read).to eq('')
         expect { stream.write('x') }.to raise_error(IOError, 'closed stream')
       end
 
@@ -605,6 +701,25 @@ RSpec.describe V7CMS::FastCGI do
       out = serve(ok_app(bad.merge('x-ok' => 'fine')))
 
       expect(out).to eq("Status: 200\r\nx-ok: fine\r\n\r\nhi")
+    end
+
+    it 'writes a header only when its name is an HTTP token' do
+      good = %w[content-type set-cookie x-content-type-options etag www-authenticate Content-Length X_Under.score
+                a!#$%&'*+-.^_`|~9 X]
+      bad = ['x/test', 'x[foo]', 'x foo', 'x:foo', "x\tfoo", 'x(a)', 'x,a', 'x;a', 'x=a', 'x@a', 'x"a', 'x\\a', 'x{a}',
+             'x<a>', 'x?a', "caf\u00e9", "x-\xFF".b, "x-\u2603", "x-ok\n",]
+      headers = (good + bad).to_h { |name| [name, 'v'] }
+      out = serve(ok_app(headers)).b
+
+      good.each { |name| expect(out).to include("#{name}: v\r\n".b) }
+      bad.each { |name| expect(out).not_to include("#{name.b}: v") }
+      expect(out.scan(": v\r\n").length).to eq(good.length)
+    end
+
+    it 'still skips rack. names, which are valid tokens' do
+      out = serve(ok_app({ 'rack.hijack' => 'x', 'rack.a-b' => 'y', 'racket' => 'z' }))
+
+      expect(out).to eq("Status: 200\r\nracket: z\r\n\r\nhi")
     end
 
     it 'leaves ordinary values, UTF-8 text and tabs unchanged' do

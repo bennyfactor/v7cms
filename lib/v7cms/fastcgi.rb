@@ -11,11 +11,16 @@
 # The fcgi gem is only required when run is called.
 
 require 'rack'
+require 'stringio'
 
 module V7CMS
   module FastCGI
     # How many backtrace lines are written to the error stream.
     BACKTRACE_LINES = 5
+
+    # A header name is an HTTP token (RFC 9110): one or more ASCII letters,
+    # digits and ! # $ % & ' * + - . ^ _ ` | ~, nothing else.
+    TOKEN = /\A[!#$%&'*+\-.^_`|~0-9A-Za-z]+\z/n
 
     # What the handler hands the app as rack.input's source. FCGI::Stream#read
     # takes one argument, but Rack::RewindableInput calls read(length, buffer),
@@ -35,18 +40,24 @@ module V7CMS
     # What a streaming body (one that responds to call, not each) writes to. It
     # behaves like an IO: after close_write (or close) writes raise IOError, and
     # after close_read (or close) so does read. Closing it does not close the
-    # FastCGI stream, which finish ends. There is nothing to read from a response.
+    # FastCGI stream, which finish ends. Writes go to the response; reads come
+    # from the request body (the app's rack.input), which the handler closes
+    # itself, so closing the stream never closes the input.
     class Stream
-      def initialize(out)
+      def initialize(out, input = nil)
         @out = out
+        @input = input || StringIO.new
         @read_closed = false
         @write_closed = false
       end
 
-      def read(*)
+      # Like IO#read: the rest as a String ("" at the end) with no length; up to
+      # length bytes (nil at the end, "" for 0) with one; the buffer, when given,
+      # is filled and returned (emptied at the end).
+      def read(length = nil, buffer = nil)
         raise IOError, 'closed stream' if @read_closed
 
-        nil
+        buffer ? @input.read(length, buffer) : @input.read(length)
       end
 
       def write(*parts)
@@ -175,7 +186,7 @@ module V7CMS
         state[:started] = true
         out.print(block)
         out.flush
-        send_body(out, state[:body])
+        send_body(out, state[:body], state[:input])
       end
 
       def close_quietly(request, thing)
@@ -221,9 +232,8 @@ module V7CMS
         parts
       end
 
-      # A header name is a token: no control character, space or colon.
       def valid_key?(key)
-        !key.empty? && !key.b.match?(/[\x00-\x20\x7f:]/n)
+        key.b.match?(TOKEN)
       end
 
       # Without control characters (a tab stays), so a value cannot end its line.
@@ -231,14 +241,14 @@ module V7CMS
         text.b.delete("\x00-\x08\x0a-\x1f\x7f")
       end
 
-      def send_body(out, body)
+      def send_body(out, body, input)
         if body.respond_to?(:each)
           body.each do |part|
             out.print part.to_s
             out.flush
           end
         elsif body.respond_to?(:call)
-          body.call(Stream.new(out))
+          body.call(Stream.new(out, input))
           out.flush
         end
       end

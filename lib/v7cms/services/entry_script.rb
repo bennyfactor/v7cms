@@ -86,16 +86,46 @@ module V7CMS
 
     # Keeps the file being replaced, as a plain file that cannot be executed and
     # that nobody can read who could not read the original: its permission bits
-    # without the execute bits. It is created with those bits and never replaces
-    # or follows an entry that appears at the name after the old copy is removed.
+    # without the execute bits, and its group. The copy is built beside the old
+    # one under a random name (mode 0600, group set before any content is
+    # written) and renamed over it, so a failure leaves the previous copy as it
+    # was, and a symbolic link at the name is replaced, not written through.
     def saved_copy(raw)
-      mode = File.stat(path).mode & 0o666
-      FileUtils.rm_f(backup_path) # not through a link that may stand there
-      File.open(backup_path, File::WRONLY | File::CREAT | File::EXCL, mode) do |file|
-        file.chmod(mode) # the umask may have cleared bits at creation
-        file.write(raw)
+      stat = File.stat(path)
+      mode = stat.mode & 0o666
+      stage = create_exclusive('.index.fcgi.bak', 0o600)
+      begin
+        stage_copy(stage, raw, mode, stat.gid)
+        File.rename(stage.path, backup_path)
+        stage = nil
+      ensure
+        remove_stage(stage)
       end
       "The old file was saved as #{backup_path} (mode #{format('%04o', mode)}; delete it when you no longer need it)"
+    end
+
+    def stage_copy(stage, raw, mode, gid)
+      set_group(stage.path, gid)
+      stage.write(raw)
+      stage.close
+      File.chmod(mode, stage.path)
+    end
+
+    # The group must be the original's before the content is written. A chown
+    # that fails is fine only when the file already has that group.
+    def set_group(stage_path, gid)
+      File.chown(nil, gid, stage_path)
+    rescue SystemCallError => e
+      return if File.stat(stage_path).gid == gid
+
+      raise Error, "could not give the copy of #{path} the file's group (#{e.message}), so it was not made. Nothing was changed."
+    end
+
+    def remove_stage(stage)
+      return unless stage
+
+      stage.close unless stage.closed?
+      FileUtils.rm_f(stage.path)
     end
 
     # The file's text without a byte order mark, or nil when it is not valid
@@ -144,26 +174,30 @@ module V7CMS
     # already standing at the name (a symbolic link included) is followed or
     # replaced; such a name is skipped. Returns its path, written and mode 0755.
     def create_temp(content)
+      file = create_exclusive('.index.fcgi', 0o755)
+      fill_temp(file, content)
+    end
+
+    # Opens a new file beside the target named "<stem>.<random hex>.tmp", with
+    # O_EXCL, so that nothing already standing at a name is followed or replaced.
+    def create_exclusive(stem, mode)
       TEMP_ATTEMPTS.times do
-        name = File.join(File.dirname(path), ".index.fcgi.#{SecureRandom.hex(16)}.tmp")
-        file = begin
-          File.open(name, File::WRONLY | File::CREAT | File::EXCL, 0o755)
-        rescue Errno::EEXIST
-          next
-        end
-        return fill_temp(file, name, content)
+        name = File.join(File.dirname(path), "#{stem}.#{SecureRandom.hex(16)}.tmp")
+        return File.open(name, File::WRONLY | File::CREAT | File::EXCL, mode)
+      rescue Errno::EEXIST
+        next
       end
       raise Error, "could not create a temporary file in #{File.dirname(path)}. Nothing was changed."
     end
 
-    def fill_temp(file, name, content)
+    def fill_temp(file, content)
       file.chmod(0o755) # the umask may have cleared bits at creation
       file.write(content)
       file.close
-      name
+      file.path
     rescue Exception # rubocop:disable Lint/RescueException
       file.close unless file.closed?
-      FileUtils.rm_f(name)
+      FileUtils.rm_f(file.path)
       raise
     end
   end
