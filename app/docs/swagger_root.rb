@@ -35,4 +35,16 @@ class SwaggerRoot
       { name: 'Feeds', description: 'RSS and Atom feeds' }
     ]
   end
+
+  # Every /api/ route needs an admin login except the five on
+  # V7CMS::Application::PUBLIC_API_ROUTES. A protected operation names this
+  # scheme in its `security` block.
+  swagger_component do
+    security_scheme :adminSession do
+      key :type, :apiKey
+      key :in, :cookie
+      key :name, 'rack.session'
+      key :description, 'Session cookie set by logging in to the admin app with an admin account. Without it a protected route answers 401.'
+    end
+  end
 end
