@@ -27,6 +27,7 @@ Gem::Specification.new do |spec|
     'db/migrate/**/*',
     'public/**/*',
     'LICENSE',
+    'LICENSE-rack.txt',
     'README.md'
   ].reject { |f| f.include?('sqlite3') || f.end_with?('.log') }
 

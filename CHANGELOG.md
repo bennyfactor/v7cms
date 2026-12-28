@@ -5,6 +5,19 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.11] - 2026-12-27
+
+### Added
+- `V7CMS::FastCGI`, a FastCGI handler of v7cms's own, derived from `Rack::Handler::FastCGI` in Rack 2.2 (MIT; the licence text is in `LICENSE-rack.txt`). Rack 3 removed that handler, so the gem needs one before it can move to Sinatra 4 / Rack 3. It works on Rack 2.2 and 3.2: header values may be a String (newline-joined) or an Array, headers whose key starts with `rack.` are not sent (following rack/rackup pull requests #41 and #42), response bodies that only respond to `call` are streamed, and a non-String header value or body part no longer crashes the process. An error in the app or while writing is logged to the FastCGI error stream and answers `500` if nothing was sent yet, instead of ending the process. That holds on every path of a request (building the environment, the headers, closing the body or the input, finishing); only an interrupt, a signal, an exit or running out of memory ends the process. The whole header block is built before anything is written, header values are split on `\r\n` or `\n` with control characters removed (an empty value, or an empty item of an array, is sent as an empty value), a header is sent only when its name is an HTTP token (ASCII letters, digits and ``!#$%&'*+-.^_`|~``), and the stream a streaming body receives behaves like an IO (`write` goes to the response and `read` comes from the request body, with `read`, `read(n)` and `read(n, buffer)` as `IO#read` does them; `close_read`, `close_write` and `closed?` exist, closing the stream does not close the request body, and reading or writing after closing raises `IOError`). A failure after the response has started leaves the client a shortened body and the error in the server's error log. Form uploads were checked at 6 MB through the handler The `fcgi` gem is only required when the handler runs, and `FCGI::Stream` is no longer patched globally
+- `rake v7cms:fcgi`: rewrites `index.fcgi` from the gem's template, keeping the existing first line when it is a shebang (so the server's absolute Ruby path survives), with mode 0755, replacing the file atomically. It says whether it created, updated (old and new `v7cms-entry-script` numbers) or left the file as it was. Before replacing a different file it saves the old one as `index.fcgi.bak` (the original's permissions without execute bits, so 0644 for a 0755 script and 0600 for a 0700 one, and the original's group; a name the generated `.htaccess` refuses to serve) and says so. The copy is built under a random name (mode 0600, group set before anything is written) and renamed over the old copy, so a failure leaves the previous copy as it was, and if the group cannot be set the task stops before changing anything; it refuses an `index.fcgi` that is a symbolic link, drops a byte order mark, replaces a file that is not valid UTF-8, fixes the mode of an already current file (and says so), and works on the current directory like `rake v7cms:htaccess`
+
+### Changed
+- The `index.fcgi` template runs `V7CMS::FastCGI` and carries `# v7cms-entry-script: 2`. It falls back to Rack's own handler when the installed gem has no `V7CMS::FastCGI`, and stops with a message when neither exists
+- `rake v7cms:setup` still skips an existing `index.fcgi`, but prints a line saying to run `rake v7cms:fcgi` when that file is older than the template
+
+### Upgrading
+Run `bundle exec rake v7cms:fcgi` in the site, then restart the app processes (end the running `index.fcgi` processes). Nothing changes for a site that does not do this yet: its old `index.fcgi` keeps using Rack 2's handler, which still works on Rack 2.
+
 ## [0.4.10] - 2026-12-26
 
 ### Added

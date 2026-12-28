@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'fileutils'
+require_relative '../services/entry_script'
 
 namespace :v7cms do
   desc 'Generate initial project files for a v7cms installation'
@@ -241,6 +242,9 @@ namespace :v7cms do
       end
     else
       puts "  Skipped #{index_fcgi} (already exists)"
+      if V7CMS::EntryScript.new(project_root: project_root, template: File.join(templates_dir, 'index.fcgi')).outdated?
+        puts '  This index.fcgi is older than the gem\'s template: run `rake v7cms:fcgi` to update it (the shebang is kept)'
+      end
     end
 
     # Add fcgi gem to Gemfile for FastCGI deployment (Linux only)
@@ -270,6 +274,21 @@ namespace :v7cms do
     puts '  - Visit setup.php in your browser to auto-configure Ruby paths'
     puts '  - Or manually update the shebang in index.fcgi'
     puts
+  end
+
+  desc 'Update index.fcgi from the gem template, keeping its shebang (restart the app processes afterwards)'
+  task :fcgi do
+    require 'v7cms'
+
+    # The same project root v7cms:htaccess uses (the current directory), never
+    # a different one picked by an environment variable.
+    project_root = V7CMS.project_root
+
+    begin
+      puts V7CMS::EntryScript.new(project_root: project_root).refresh
+    rescue V7CMS::EntryScript::Error => e
+      abort "Error: #{e.message}"
+    end
   end
 
   desc 'Generate .htaccess file for Apache/FastCGI deployment'
