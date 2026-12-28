@@ -5,6 +5,15 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.12] - 2026-12-27
+
+### Changed
+- **Every route under `/api/` now requires an admin login unless it is on a short public list** (`V7CMS::Application::PUBLIC_API_ROUTES`, one entry per route with the reason it is public). A `before` filter decides, so a route added later is protected without anyone adding `require_login` to it. The public routes are `GET /api/auth/me`, `GET /api/auth/csrf`, `POST /api/auth/logout`, and `GET`/`POST /api/posts/:id/comments`. **API read routes that used to answer without a login now answer `401`**: `GET /api/assets`, `/api/assets/:id`, `/api/assets/capabilities`, `/api/posts`, `/api/posts/:id`, `/api/pages`, `/api/pages/:id`, `/api/pages/types`, `/api/settings`, `/api/settings/layouts`, `/api/settings/post-layouts`, `/api/theme`, `/api/theme/preview`, `/api/tags`, `/api/comments/pending_count`, `/api/version` and `GET /api`. The public site does not use any of them (its pages are static files), and the admin app only calls them after logging in. A path under `/api/` that no route matches also answers `401` without a login (it still answers `404` JSON with one). The existing `{"error":"Unauthorized"}` body is unchanged. Anything of yours that read these routes without a session (a script, a monitor) needs a login or must stop
+- The `401` for an `/api/` request without a login is an HTML page when the request is a `GET` or `HEAD` whose `Accept` header lists `text/html` and not `application/json` (someone typing the address in a browser). Under Apache, when the site has its own `error/401.*` page named in the generated `.htaccess`, the request is handed back to Apache through a second reserved path, `/__v7cms_unauthorized__` (like the 404 hand-back), and Apache serves the site's page with status 401; otherwise the app answers with a small built-in page. A missing `Accept` header, `*/*`, `application/json` and every other method get JSON as before. No `WWW-Authenticate` header is sent. The request log records a handed-back 401 as status 401 with `handed-back`. `/__v7cms_unauthorized__` cannot be used as a redirect source
+
+### Upgrading
+Run `bundle exec rake v7cms:htaccess` in the site so the generated `.htaccess` has the new `/__v7cms_unauthorized__` rule (without it the 401 hand-back cannot be answered by Apache).
+
 ## [0.4.11] - 2026-12-27
 
 ### Added

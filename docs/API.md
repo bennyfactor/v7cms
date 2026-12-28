@@ -2,14 +2,30 @@
 
 Interactive API documentation is also available at `/api/docs` (Swagger UI, admins only).
 
-All authenticated endpoints require an active session (via OAuth login).
+## Login by default
+
+Every route under `/api/` requires an admin login unless it is on a short public list, kept in `V7CMS::Application::PUBLIC_API_ROUTES`. A route added later is protected without anyone adding a check to it. A request with no admin login gets `401`, and so does a path no route matches (so the API does not reveal which routes exist); with a login, an unknown path answers `404`. The public routes are:
+
+| Method | Path | Why it is public |
+|--------|------|------------------|
+| `GET` | `/api/auth/me` | The public pages' admin bar and the admin app ask who is logged in; it answers `logged_in: false` itself |
+| `GET` | `/api/auth/csrf` | The login forms need the token before a session exists |
+| `POST` | `/api/auth/logout` | Clearing the session and the admin cookie must work when the session has already expired |
+| `GET` | `/api/posts/:id/comments` | Public comments on published posts |
+| `POST` | `/api/posts/:id/comments` | Visitors submit comments on published posts (reCAPTCHA and moderation apply) |
+
+In the tables below, `Yes (admin)` means an admin login is required; the `include_drafts` rows say `Yes` for the same reason.
+
+## Answers to a request without a login
+
+The `401` is JSON (`{"error":"Unauthorized"}`) unless the request asks for HTML and not JSON: a `GET` or `HEAD` whose `Accept` header lists `text/html` and does not list `application/json` (what a browser sends when someone types an API address) gets an HTML page saying sign in is required, with a link to `/admin/`. A missing `Accept` header, `*/*` (what `curl` and `fetch` send), or anything naming `application/json` gets JSON, and so does every other method. No `WWW-Authenticate` header is sent, so a browser shows no password prompt. Under Apache, when the generated `.htaccess` names the site's own `error/401.*` page, the HTML answer is handed back to Apache, which serves the site's page with status `401` (see [DEPLOYMENT.md](DEPLOYMENT.md)).
 
 ## System
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | `GET` | `/health` | No | Health check with database status |
-| `GET` | `/api/version` | No | Current v7cms version |
+| `GET` | `/api/version` | Yes (admin) | Current v7cms version |
 | `GET` | `/api/docs` | Yes (admin) | Swagger UI documentation |
 | `GET` | `/api/spec` | Yes (admin) | OpenAPI spec (JSON); `/api-spec.json` is an alias that Apache deployments block |
 
@@ -23,15 +39,15 @@ All authenticated endpoints require an active session (via OAuth login).
 | `GET` | `/auth/:provider/callback` | No | OAuth callback handler |
 | `GET` | `/auth/failure` | No | OAuth failure handler |
 | `GET` | `/api/auth/me` | No | Current user info (returns `logged_in: false` if unauthenticated) |
-| `POST` | `/api/auth/logout` | Yes | Logout and clear session |
+| `POST` | `/api/auth/logout` | No | Logout and clear session (works without a session, so an expired one can still clear the admin cookie) |
 
 ## Posts
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/api/posts` | No | List published posts (paginated) |
+| `GET` | `/api/posts` | Yes (admin) | List published posts (paginated) |
 | `GET` | `/api/posts?include_drafts=true` | Yes | List all posts including drafts |
-| `GET` | `/api/posts/:id` | No | Get post by ID or slug |
+| `GET` | `/api/posts/:id` | Yes (admin) | Get post by ID or slug |
 | `POST` | `/api/posts` | Yes | Create post |
 | `PUT` | `/api/posts/:id` | Yes | Update post |
 | `DELETE` | `/api/posts/:id` | Yes | Delete post |
@@ -43,11 +59,11 @@ All authenticated endpoints require an active session (via OAuth login).
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/api/pages` | No | List published pages (paginated) |
+| `GET` | `/api/pages` | Yes (admin) | List published pages (paginated) |
 | `GET` | `/api/pages?include_drafts=true` | Yes | List all pages including drafts |
-| `GET` | `/api/pages?nested=true` | No | List pages in hierarchical structure |
-| `GET` | `/api/pages/types` | No | List available page types |
-| `GET` | `/api/pages/:id` | No | Get page by ID or slug |
+| `GET` | `/api/pages?nested=true` | Yes (admin) | List pages in hierarchical structure |
+| `GET` | `/api/pages/types` | Yes (admin) | List available page types |
+| `GET` | `/api/pages/:id` | Yes (admin) | Get page by ID or slug |
 | `POST` | `/api/pages` | Yes | Create page |
 | `PUT` | `/api/pages/:id` | Yes | Update page |
 | `DELETE` | `/api/pages/:id` | Yes | Delete page |
@@ -62,7 +78,7 @@ All authenticated endpoints require an active session (via OAuth login).
 | `GET` | `/api/posts/:id/comments` | No | List approved comments for a published post (404 otherwise) |
 | `POST` | `/api/posts/:id/comments` | No | Submit comment to a published post (requires reCAPTCHA) |
 | `GET` | `/api/comments` | Yes | List all comments with filters (`?status=pending\|approved\|spam`) |
-| `GET` | `/api/comments/pending_count` | No | Count of pending comments |
+| `GET` | `/api/comments/pending_count` | Yes (admin) | Count of pending comments |
 | `PUT` | `/api/comments/:id/approve` | Yes | Approve comment |
 | `PUT` | `/api/comments/:id/spam` | Yes | Mark comment as spam |
 | `DELETE` | `/api/comments/:id` | Yes | Delete comment |
@@ -78,26 +94,26 @@ All authenticated endpoints require an active session (via OAuth login).
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/api/settings` | No | Get current settings |
+| `GET` | `/api/settings` | Yes (admin) | Get current settings |
 | `PUT` | `/api/settings` | Yes | Update settings |
 | `POST` | `/api/settings/reset` | Yes | Reset to defaults |
-| `GET` | `/api/settings/layouts` | No | List available homepage layouts |
-| `GET` | `/api/settings/post-layouts` | No | List available post layouts |
+| `GET` | `/api/settings/layouts` | Yes (admin) | List available homepage layouts |
+| `GET` | `/api/settings/post-layouts` | Yes (admin) | List available post layouts |
 
 ## Theme
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/api/theme` | No | Get current theme settings |
+| `GET` | `/api/theme` | Yes (admin) | Get current theme settings |
 | `PUT` | `/api/theme` | Yes | Update theme (regenerates CSS) |
 | `POST` | `/api/theme/reset` | Yes | Reset theme to defaults |
-| `GET` | `/api/theme/preview` | No | Preview theme with query params |
+| `GET` | `/api/theme/preview` | Yes (admin) | Preview theme with query params |
 
 ## Tags
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/api/tags` | No | List all tags with post counts |
+| `GET` | `/api/tags` | Yes (admin) | List all tags with post counts |
 | `POST` | `/api/tags` | Yes | Create tag |
 | `PUT` | `/api/tags/:id` | Yes | Rename tag |
 | `DELETE` | `/api/tags/:id` | Yes | Delete tag (fails if posts attached) |
@@ -129,9 +145,9 @@ All authenticated endpoints require an active session (via OAuth login).
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/api/assets/capabilities` | No | Check image processing support and max upload size |
-| `GET` | `/api/assets` | No | List assets (paginated, filterable by type/search) |
-| `GET` | `/api/assets/:id` | No | Get single asset |
+| `GET` | `/api/assets/capabilities` | Yes (admin) | Check image processing support and max upload size |
+| `GET` | `/api/assets` | Yes (admin) | List assets (paginated, filterable by type/search) |
+| `GET` | `/api/assets/:id` | Yes (admin) | Get single asset |
 | `POST` | `/api/assets` | Yes | Upload new asset (multipart form); JPEG/PNG/WebP uploads also get sized copies, listed in the response as `variants` |
 | `PUT` | `/api/assets/:id` | Yes | Update asset metadata: `alt_text`, and the square thumbnail's focal point `focal_x` / `focal_y` (fractions 0.0 to 1.0 of the displayed width and height from the top-left; send both, or both `null` to go back to the centre). A bad value answers 422 and changes nothing. Changing the point remakes only the `sq320` copy. The asset JSON includes `focal_x`, `focal_y` and `updated_at` |
 | `DELETE` | `/api/assets/:id` | Yes | Delete asset and file |
