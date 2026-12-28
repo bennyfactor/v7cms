@@ -237,6 +237,25 @@ module V7CMS
     before { V7CMS::StaticSite.begin_request(fresh: true) unless env['v7cms.static_build'] }
     after  { V7CMS::StaticSite.end_request unless env['v7cms.static_build'] }
 
+    # A path that is not valid UTF-8 names nothing here. Apache decodes
+    # percent-encoding before the app sees the path, so /pages/%c0%af arrives
+    # as raw bytes; looking those up in the database raised and answered 500.
+    # It is refused before any route, redirect lookup or query sees it, and
+    # nothing from the request is written back. A path that is valid UTF-8
+    # (/forms/caf%c3%a9) arrives the same way, as bytes with no encoding; it is
+    # marked as UTF-8 here so that what the routes take from it can be looked
+    # up too.
+    # A server that does not decode the path (Puma) passes the encoded form,
+    # which the routes decode themselves, so that form is checked as well.
+    before do
+      path = request.path_info.dup.force_encoding(Encoding::UTF_8)
+      unless path.valid_encoding? && Rack::Utils.unescape_path(path).force_encoding(Encoding::UTF_8).valid_encoding?
+        halt 400, { 'content-type' => 'text/plain' }, "Bad Request\n"
+      end
+
+      env['PATH_INFO'] = path
+    end
+
     # Handle vanity URL redirects (for non-Apache deployments like Docker/Rack)
     # Apache handles these via .htaccess, but we need Sinatra fallback for Rack/Puma
     before do
