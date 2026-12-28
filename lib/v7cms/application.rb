@@ -171,20 +171,26 @@ module V7CMS
     # The same for a 401 an API request without a login gets from a browser that
     # asked for a page (see AuthHelper#halt_unauthorized).
     UNAUTHORIZED_HANDBACK_PATH = '/__v7cms_unauthorized__'
+    HANDBACK_PATHS = { 404 => NOT_FOUND_HANDBACK_PATH, 401 => UNAUTHORIZED_HANDBACK_PATH }.freeze
     @htaccess_cache = {}
 
     class << self
       # Whether the generated .htaccess names the site's own error page for this
-      # status (404 or 401). The file is read once per modification time and
-      # status; missing or unreadable means false.
+      # status (404 or 401) AND has the rewrite rule that answers the hand-back
+      # path with that status. A .htaccess from before the rule was added has
+      # the error document alone, and a hand-back would end in a 404 page. The
+      # file is read once per modification time and status; missing or
+      # unreadable means false.
       def site_error_page_wired?(code)
         path = File.join(V7CMS.project_root, '.htaccess')
         mtime = File.mtime(path)
         cached = @htaccess_cache[[path, code]]
         return cached[1] if cached && cached[0] == mtime
 
-        wired = %r{^ErrorDocument #{Integer(code)} /error/#{Integer(code)}\.}
-        answer = File.foreach(path).any? { |line| line.match?(wired) }
+        document = %r{^ErrorDocument #{Integer(code)} /error/#{Integer(code)}\.}
+        rule = %r{^RewriteRule\s+\^#{Regexp.escape(HANDBACK_PATHS.fetch(Integer(code)).delete_prefix('/'))}/\?\$\s+-\s+\[R=#{Integer(code)}[,\]]}
+        lines = File.readlines(path)
+        answer = lines.any? { |line| line.match?(document) } && lines.any? { |line| line.match?(rule) }
         @htaccess_cache[[path, code]] = [mtime, answer]
         answer
       rescue SystemCallError, IOError

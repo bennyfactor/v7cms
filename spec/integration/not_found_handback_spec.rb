@@ -140,14 +140,30 @@ RSpec.describe 'Handing an HTML 404 back to Apache', type: :request do
     File.utime(Time.now + 60, Time.now + 60, htaccess_path)
     expect_plain_not_found(visit('/no-such-thing'))
 
-    File.write(htaccess_path, "ErrorDocument 404 /error/404.html\n")
+    File.write(htaccess_path, "RewriteRule ^__v7cms_not_found__/?$ - [R=404,L]\nErrorDocument 404 /error/404.html\n")
     File.utime(Time.now + 120, Time.now + 120, htaccess_path)
     expect_handed_back(visit('/no-such-thing'))
   end
 
+  it 'does not hand back when the .htaccess has the 404 error document but not the rewrite rule (before 0.4.8)' do
+    stale = File.readlines(htaccess_path).grep_v(/__v7cms_not_found__/).join
+    expect(stale).to include('ErrorDocument 404 /error/404.shtml')
+    File.write(htaccess_path, stale)
+    File.utime(Time.now + 60, Time.now + 60, htaccess_path)
+
+    expect_plain_not_found(visit('/no-such-thing'))
+    expect_plain_not_found(visit('/posts/nope'))
+  end
+
+  it 'does not hand back when only the rewrite rule is there' do
+    File.write(htaccess_path, "RewriteRule ^__v7cms_not_found__/?$ - [R=404,L]\nErrorDocument 404 /public/404.built\n")
+    File.utime(Time.now + 60, Time.now + 60, htaccess_path)
+    expect_plain_not_found(visit('/no-such-thing'))
+  end
+
   it 'reads the .htaccess once per modification time' do
     visit('/no-such-thing')
-    expect(File).not_to receive(:foreach).with(htaccess_path)
+    expect(File).not_to receive(:readlines).with(htaccess_path)
     visit('/other-thing')
   end
 

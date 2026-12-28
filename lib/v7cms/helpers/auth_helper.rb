@@ -63,8 +63,11 @@ module V7CMS
     # Accept header lists text/html but not application/json (a browser
     # navigating to the address) gets an HTML answer; everything else gets the
     # JSON body the admin app and API clients read. No WWW-Authenticate header
-    # is sent, so a browser shows no password prompt.
+    # is sent, so a browser shows no password prompt. Whatever the answer, a
+    # cache must not store it (it says nothing about the next request), and a
+    # GET or HEAD answer varies with Accept because the format does.
     def halt_unauthorized
+      headers 'Cache-Control' => 'no-store'
       headers 'Vary' => 'Accept' if request.get? || request.head?
       if prefers_html?
         if hand_back_unauthorized?
@@ -73,21 +76,47 @@ module V7CMS
         end
         halt 401, { 'Content-Type' => 'text/html;charset=utf-8' }, UNAUTHORIZED_PAGE
       end
-      halt 401, { error: 'Unauthorized' }.to_json
+      halt 401, { 'Content-Type' => 'application/json' }, { error: 'Unauthorized' }.to_json
     end
 
-    # Only GET and HEAD, and only when text/html is listed and application/json
-    # is not. A missing header, */* or anything naming JSON gets JSON.
+    # q-values a type may carry: 0 to 1, up to three decimals (RFC 9110).
+    ACCEPT_QVALUE = /\A(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)\z/
+
+    # Only GET and HEAD, and only when text/html is acceptable and
+    # application/json is not listed as acceptable. A type with q=0 is not
+    # acceptable and counts as absent. A missing header, */*, anything naming
+    # JSON and any malformed header gets JSON.
     def prefers_html?
       return false unless request.get? || request.head?
 
-      types = request.env['HTTP_ACCEPT'].to_s.downcase.split(',').map { |type| type.split(';').first.to_s.strip }
-      types.include?('text/html') && !types.include?('application/json')
+      types = acceptable_types(request.env['HTTP_ACCEPT'])
+      !types.nil? && types.include?('text/html') && !types.include?('application/json')
+    end
+
+    # The media types of an Accept header with a q greater than 0, lower-cased,
+    # or nil when a q-value is malformed. Never raises.
+    def acceptable_types(header)
+      header.to_s.downcase.split(',').each_with_object([]) do |entry, types|
+        type, *params = entry.split(';').map(&:strip)
+        next if type.nil? || type.empty?
+
+        weight = params.filter_map { |param| param.match(/\Aq\s*=\s*(.*)\z/m)&.[](1)&.strip }.last
+        if weight
+          return nil unless weight.match?(ACCEPT_QVALUE)
+          next if weight.to_f.zero?
+        end
+        types << type
+      end
+    rescue StandardError
+      nil
     end
 
     # A 200 with a local Location makes Apache restart the request at that path,
     # which does not exist, so Apache answers 401 with the site's own error page.
-    # Same conditions as the 404 hand-back, except the path is always under /api/.
+    # Same conditions as the 404 hand-back, except the path may be under /api/ or
+    # one of the two docs files require_login guards (/api-docs.html,
+    # /api-spec.json). It also needs the rewrite rule for the hand-back path: a
+    # .htaccess made before 0.4.12 has the error document but not the rule.
     def hand_back_unauthorized?
       return false if request.env['v7cms.static_build']
       return false unless request.env['SERVER_SOFTWARE'].to_s.include?('Apache')
@@ -100,7 +129,7 @@ module V7CMS
       # Temporarily disabled - debug why header isn't getting through
       # header_value = request.env['HTTP_X_REQUESTED_WITH']
       # unless header_value == 'XMLHttpRequest'
-      #   halt 403, { error: 'Forbidden - AJAX header required' }.to_json
+      #   halt 403, { 'Content-Type' => 'application/json' }, { error: 'Forbidden - AJAX header required' }.to_json
       # end
     end
   end

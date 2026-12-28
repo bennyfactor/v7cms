@@ -28,7 +28,22 @@ RSpec.describe 'The answer to an API request without a login', type: :request do
 
   def expect_json_unauthorized(response)
     expect(response.status).to eq(401)
+    expect(response.headers['Content-Type'].to_s).to start_with('application/json')
     expect(JSON.parse(response.body)).to eq('error' => 'Unauthorized')
+  end
+
+  # Header names the app itself sets: the response without what the session,
+  # cookie and rack-protection middleware add to every response.
+  def own_header_names(response)
+    response.headers.keys.map(&:downcase) - %w[set-cookie x-xss-protection x-content-type-options x-frame-options]
+  end
+
+  def header(response, name)
+    response.headers.find { |key, _| key.casecmp?(name) }&.last
+  end
+
+  def expect_not_stored(response)
+    expect(header(response, 'Cache-Control')).to eq('no-store')
   end
 
   def wire_site_401_page
@@ -57,6 +72,95 @@ RSpec.describe 'The answer to an API request without a login', type: :request do
 
     it 'gives JSON for text/plain only' do
       expect_json_unauthorized(visit('/api/posts', { 'HTTP_ACCEPT' => 'text/plain' }))
+    end
+
+    def html?(accept)
+      response = visit('/api/posts', { 'HTTP_ACCEPT' => accept })
+      expect(response.status).to eq(401)
+      response.content_type.to_s.include?('text/html')
+    end
+
+    describe 'q-values' do
+      it 'ignores text/html;q=0, which is not acceptable' do
+        expect(html?('text/html;q=0')).to be(false)
+        expect(html?('text/html;q=0, text/plain')).to be(false)
+      end
+
+      it 'ignores application/json;q=0 when text/html is listed' do
+        expect(html?('text/html, application/json;q=0')).to be(true)
+      end
+
+      it 'takes q=0.0 and q=0.000 as zero' do
+        expect(html?('text/html;q=0.0')).to be(false)
+        expect(html?('text/html;q=0.000')).to be(false)
+        expect(html?('text/html, application/json;q=0.0')).to be(true)
+      end
+
+      it 'does not take a small q as zero' do
+        expect(html?('text/html;q=0.1')).to be(true)
+        expect(html?('text/html;q=0.001')).to be(true)
+        expect(html?('text/html;q=1')).to be(true)
+        expect(html?('text/html;q=1.0')).to be(true)
+      end
+
+      it 'still gives JSON when both are acceptable, whatever their q-values' do
+        expect(html?('text/html;q=0.9, application/json;q=0.1')).to be(false)
+        expect(html?('text/html;q=0.1, application/json;q=1')).to be(false)
+      end
+
+      it 'is case-insensitive about the type and the parameter name' do
+        expect(html?('TEXT/HTML')).to be(true)
+        expect(html?('Text/Html, Application/JSON')).to be(false)
+        expect(html?('TEXT/HTML;Q=0')).to be(false)
+        expect(html?('text/html, APPLICATION/JSON;Q=0')).to be(true)
+      end
+
+      it 'tolerates spaces around the semicolon and the equals sign' do
+        expect(html?('text/html ; q = 0')).to be(false)
+        expect(html?('text/html;  q=0.0 ')).to be(false)
+        expect(html?(' text/html ,  application/json ; q = 0 ')).to be(true)
+        expect(html?('text/html ; q = 0.8')).to be(true)
+      end
+
+      it 'takes a malformed q as a malformed header, which gets JSON' do
+        ['text/html;q=abc', 'text/html;q=', 'text/html;q=1.5', 'text/html;q=-1', 'text/html;q=0.1234',
+         'text/html;q=0,5', 'text/html;q=0x1', 'text/html;q=1e0', 'text/html;q=.5',].each do |accept|
+          expect(html?(accept)).to be(false), accept
+        end
+      end
+
+      it 'takes other parameters as they are' do
+        expect(html?('text/html;level=1')).to be(true)
+        expect(html?('text/html;charset=utf-8;q=0')).to be(false)
+        expect(html?('text/html;level=1;q=0.5')).to be(true)
+      end
+    end
+
+    describe 'odd headers' do
+      it 'gives JSON for an empty header' do
+        expect_json_unauthorized(visit('/api/posts', { 'HTTP_ACCEPT' => '' }))
+      end
+
+      it 'gives JSON for punctuation, empty entries and a lone semicolon' do
+        [',', ',,,', ';', ';;q=0', 'text/html;', ' , ', '=', ';=;', 'q=0'].each do |accept|
+          response = visit('/api/posts', { 'HTTP_ACCEPT' => accept })
+          expect(response.status).to eq(401), accept
+        end
+        expect(html?(',,, text/html,,')).to be(true)
+        expect(html?('text/html;')).to be(true)
+        expect(html?(';')).to be(false)
+      end
+
+      it 'copes with a 10 KB header of junk' do
+        expect_json_unauthorized(visit('/api/posts', { 'HTTP_ACCEPT' => 'x/y;q=zz, ' * 1200 }))
+        expect_json_unauthorized(visit('/api/posts', { 'HTTP_ACCEPT' => ';' * 10_240 }))
+        expect_json_unauthorized(visit('/api/posts', { 'HTTP_ACCEPT' => 'a' * 10_240 }))
+      end
+
+      it 'still sees text/html in a 10 KB header' do
+        expect(html?("#{'text/plain, ' * 800}text/html")).to be(true)
+        expect(html?("#{'text/plain, ' * 800}text/html, application/json")).to be(false)
+      end
     end
 
     it 'gives HTML to a browser address-bar request' do
@@ -110,18 +214,61 @@ RSpec.describe 'The answer to an API request without a login', type: :request do
       expect(response.body).not_to include('<nav')
     end
 
-    it 'sends no WWW-Authenticate header' do
-      expect(response.headers).not_to have_key('WWW-Authenticate')
-      expect(response.headers).not_to have_key('www-authenticate')
+    it 'sends exactly these headers of its own: no WWW-Authenticate, no Location' do
+      expect(own_header_names(response)).to contain_exactly('content-type', 'content-length', 'cache-control', 'vary')
+      expect(header(response, 'Content-Type')).to eq('text/html;charset=utf-8')
+      expect(header(response, 'Vary')).to eq('Accept')
+    end
+
+    it 'must not be stored by a cache' do
+      expect_not_stored(response)
     end
 
     it 'needs no database' do
       allow(V7CMS::Setting).to receive(:instance).and_raise('no database')
       expect(visit('/api/posts', browser).status).to eq(401)
     end
+  end
 
-    it 'does not touch Location' do
-      expect(response.headers['Location']).to be_nil
+  describe 'the JSON answer' do
+    it 'sends exactly these headers of its own for a GET: JSON, no-store, Vary' do
+      response = visit('/api/posts', { 'HTTP_ACCEPT' => 'application/json' })
+      expect(own_header_names(response)).to contain_exactly('content-type', 'content-length', 'cache-control', 'vary')
+      expect(header(response, 'Content-Type')).to eq('application/json')
+      expect(header(response, 'Vary')).to eq('Accept')
+      expect_not_stored(response)
+    end
+
+    it 'sends the same for a HEAD request that does not prefer HTML' do
+      response = visit('/api/posts', {}, verb: :head)
+      expect(response.status).to eq(401)
+      expect(header(response, 'Vary')).to eq('Accept')
+      expect_not_stored(response)
+    end
+
+    it 'sends no Vary for a POST, PUT or DELETE, but still no-store and JSON' do
+      [:post, :put, :delete].each do |verb|
+        response = visit('/api/posts', browser, verb: verb)
+        expect(own_header_names(response)).to contain_exactly('content-type', 'content-length', 'cache-control')
+        expect(header(response, 'Content-Type')).to eq('application/json')
+        expect_not_stored(response)
+      end
+    end
+
+    it 'sends the same from a route that calls require_login itself' do
+      allow(V7CMS::Application).to receive(:public_api_route?).and_return(true)
+      response = visit('/api/users', { 'HTTP_ACCEPT' => 'application/json' })
+      expect(header(response, 'Content-Type')).to eq('application/json')
+      expect_not_stored(response)
+      expect(header(response, 'Vary')).to eq('Accept')
+    end
+
+    it 'is also JSON on the two non-/api/ paths require_login guards' do
+      %w[/api-docs.html /api-spec.json].each do |path|
+        response = visit(path, { 'HTTP_ACCEPT' => 'application/json' })
+        expect_json_unauthorized(response)
+        expect_not_stored(response)
+      end
     end
   end
 
@@ -138,7 +285,14 @@ RSpec.describe 'The answer to an API request without a login', type: :request do
       expect(response.headers['Location']).to eq(handback)
       expect(response.body).to eq('')
       expect(response.content_type).to include('text/html')
-      expect(response.headers).not_to have_key('WWW-Authenticate')
+    end
+
+    it 'sends exactly these headers of its own: no WWW-Authenticate, Location only to the hand-back path' do
+      response = visit('/api/posts', apache.merge(browser))
+      expect(own_header_names(response)).to contain_exactly('content-type', 'content-length', 'cache-control', 'vary', 'location')
+      expect(header(response, 'Location')).to eq(handback)
+      expect(header(response, 'Content-Length').to_s).to eq('0')
+      expect_not_stored(response)
     end
 
     it 'hands back an unknown /api/ path too' do
@@ -171,6 +325,35 @@ RSpec.describe 'The answer to an API request without a login', type: :request do
     it 'does not take a 404 page for the 401 page' do
       File.write(htaccess_path, "ErrorDocument 404 /error/404.html\n")
       expect(visit('/api/posts', apache.merge(browser)).status).to eq(401)
+    end
+
+    it 'answers the built-in page when the .htaccess has the 401 error document but not the rewrite rule (0.4.8 to 0.4.11)' do
+      stale = File.readlines(htaccess_path).grep_v(/__v7cms_unauthorized__/).join
+      expect(stale).to include('ErrorDocument 401 /error/401.shtml')
+      File.write(htaccess_path, stale)
+      File.utime(Time.now + 60, Time.now + 60, htaccess_path)
+
+      response = visit('/api/posts', apache.merge(browser))
+      expect(response.status).to eq(401)
+      expect(response.headers['Location']).to be_nil
+      expect(response.body).to include('Sign in required')
+    end
+
+    it 'answers the built-in page when only the rewrite rule is there' do
+      File.write(htaccess_path, "RewriteRule ^__v7cms_unauthorized__/?$ - [R=401,L]\nErrorDocument 404 /error/404.html\n")
+      response = visit('/api/posts', apache.merge(browser))
+      expect(response.status).to eq(401)
+      expect(response.body).to include('Sign in required')
+    end
+
+    it 'hands back again once both lines are there' do
+      File.write(htaccess_path, "ErrorDocument 401 /error/401.shtml\n")
+      File.utime(Time.now + 60, Time.now + 60, htaccess_path)
+      expect(visit('/api/posts', apache.merge(browser)).status).to eq(401)
+
+      File.write(htaccess_path, "RewriteRule ^__v7cms_unauthorized__/?$ - [R=401,L]\nErrorDocument 401 /error/401.shtml\n")
+      File.utime(Time.now + 120, Time.now + 120, htaccess_path)
+      expect(visit('/api/posts', apache.merge(browser)).status).to eq(200)
     end
   end
 
@@ -211,10 +394,32 @@ RSpec.describe 'The answer to an API request without a login', type: :request do
   end
 
   describe 'the request log' do
-    it 'is told about the hand-back by the same Location header (see request_log_spec)' do
+    around do |example|
+      saved = ENV.fetch('V7CMS_REQUEST_LOG', nil)
+      ENV['V7CMS_REQUEST_LOG'] = '1'
+      V7CMS::RequestLog.reset!
+      example.run
+    ensure
+      saved.nil? ? ENV.delete('V7CMS_REQUEST_LOG') : ENV['V7CMS_REQUEST_LOG'] = saved
+      V7CMS::RequestLog.reset!
+    end
+
+    def entries
+      log_file = File.join(root, 'log', "requests-#{Time.now.strftime('%Y-%m-%d')}.log")
+      File.readlines(log_file, chomp: true).map { |line| line.split("\t")[1..] }
+    end
+
+    it 'records a handed-back 401 as status 401 with the hand-back marker' do
       wire_site_401_page
-      response = visit('/api/posts', apache.merge(browser))
-      expect(response.headers['Location']).to eq(V7CMS::Application::UNAUTHORIZED_HANDBACK_PATH)
+      visit('/api/posts', apache.merge(browser))
+
+      expect(entries).to eq([%w[GET /api/posts 401 handed-back]])
+    end
+
+    it 'records the built-in page as a plain 401' do
+      visit('/api/posts', browser)
+
+      expect(entries).to eq([%w[GET /api/posts 401]])
     end
   end
 end
