@@ -86,6 +86,13 @@ RSpec.describe V7CMS::RequestLog do
       expect(lines).to eq(["2026-12-26T09:05:07-08:00\tGET\t/posts/missing\t404\thanded-back"])
     end
 
+    it 'marks a 401 that was handed back to Apache, and logs the 401 Apache will answer' do
+      headers = { 'Location' => V7CMS::Application::UNAUTHORIZED_HANDBACK_PATH }
+      described_class.record(env_for('/api/posts'), 200, headers)
+
+      expect(lines).to eq(["2026-12-26T09:05:07-08:00\tGET\t/api/posts\t401\thanded-back"])
+    end
+
     it 'does not mark an ordinary 200 or a redirect that has a Location header' do
       described_class.record(env_for('/admin'), 302, { 'Location' => '/admin/' })
       described_class.record(env_for('/'), 200, { 'location' => '/elsewhere' })

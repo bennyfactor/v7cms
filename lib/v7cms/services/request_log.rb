@@ -105,9 +105,9 @@ module V7CMS
       private
 
       def line_for(env, status, headers, now)
-        handed_back = status.to_i == 200 && handed_back?(headers)
+        handed_back = status.to_i == 200 ? handed_back_status(headers) : nil
         fields = [now.iso8601, clean(env['REQUEST_METHOD'], MAX_METHOD), clean(request_path(env), MAX_PATH),
-                  handed_back ? 404 : status.to_i,]
+                  handed_back || status.to_i,]
         fields << HANDED_BACK if handed_back
         "#{fields.join("\t")}\n"
       end
@@ -119,9 +119,14 @@ module V7CMS
         path.empty? ? '/' : path
       end
 
-      def handed_back?(headers)
+      # The status Apache will answer when the app handed the request back, or
+      # nil when it did not.
+      def handed_back_status(headers)
         location = headers.find { |name, _| name.to_s.casecmp?('location') }&.last
-        location == V7CMS::Application::NOT_FOUND_HANDBACK_PATH
+        {
+          V7CMS::Application::NOT_FOUND_HANDBACK_PATH => 404,
+          V7CMS::Application::UNAUTHORIZED_HANDBACK_PATH => 401,
+        }[location]
       end
 
       def clean(value, limit)

@@ -167,20 +167,25 @@ module V7CMS
     # Path Apache is asked to look up when the app hands a 404 back. It is not an
     # app prefix, not a vanity page path (underscores) and never a file.
     NOT_FOUND_HANDBACK_PATH = '/__v7cms_not_found__'
-    ERROR_DOCUMENT_404 = %r{^ErrorDocument 404 /error/404\.}
-    @htaccess_404_cache = {}
+
+    # The same for a 401 an API request without a login gets from a browser that
+    # asked for a page (see AuthHelper#halt_unauthorized).
+    UNAUTHORIZED_HANDBACK_PATH = '/__v7cms_unauthorized__'
+    @htaccess_cache = {}
 
     class << self
-      # Whether the generated .htaccess names the site's own 404 page. The file
-      # is read once per modification time; missing or unreadable means false.
-      def site_error_page_wired?
+      # Whether the generated .htaccess names the site's own error page for this
+      # status (404 or 401). The file is read once per modification time and
+      # status; missing or unreadable means false.
+      def site_error_page_wired?(code)
         path = File.join(V7CMS.project_root, '.htaccess')
         mtime = File.mtime(path)
-        cached = @htaccess_404_cache[path]
+        cached = @htaccess_cache[[path, code]]
         return cached[1] if cached && cached[0] == mtime
 
-        answer = File.foreach(path).any? { |line| line.match?(ERROR_DOCUMENT_404) }
-        @htaccess_404_cache[path] = [mtime, answer]
+        wired = %r{^ErrorDocument #{Integer(code)} /error/#{Integer(code)}\.}
+        answer = File.foreach(path).any? { |line| line.match?(wired) }
+        @htaccess_cache[[path, code]] = [mtime, answer]
         answer
       rescue SystemCallError, IOError
         false
@@ -2578,7 +2583,7 @@ module V7CMS
       return false unless env['SERVER_SOFTWARE'].to_s.include?('Apache')
       return false if request.path_info == NOT_FOUND_HANDBACK_PATH
 
-      self.class.site_error_page_wired?
+      self.class.site_error_page_wired?(404)
     end
 
     # A 200 with a local Location makes Apache restart the request at that path,
