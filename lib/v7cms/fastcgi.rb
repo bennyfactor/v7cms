@@ -3,7 +3,7 @@
 # A FastCGI handler for Rack, so v7cms does not depend on one Rack ships.
 #
 # Derived from Rack::Handler::FastCGI in Rack 2.2 (MIT licence, Copyright (C)
-# 2007-2021 Leah Neukirchen; the licence text is in LICENSE-rack.txt). Rack 3
+# 2007-2019 Leah Neukirchen; the licence text is in LICENSE-rack.txt). Rack 3
 # removed that handler (rack/rack#1658). The response-header handling follows
 # rack/rackup pull requests #41 (header values may be arrays) and #42 (headers
 # whose key starts with "rack." are internal to Rack and are not sent).
@@ -78,20 +78,21 @@ module V7CMS
         parse_result.is_a?(Array) ? parse_result.first : parse_result
       end
 
+      # Never raises, except for an interrupt, a signal, an exit or running out of
+      # memory. The request is finished whatever happens.
       def serve(request, app)
-        env = request.env
-        rack_input = Rack::RewindableInput.new(Input.new(request.in))
-        build_env(env, request, rack_input)
-        respond(request, app, env)
+        state = { started: false, input: nil, body: nil }
+        respond(request, app, state)
       ensure
-        rack_input&.close
-        request.finish
+        cleanup(request, state[:input])
       end
 
       private
 
       def rack2?
-        Gem::Version.new(Rack.release) < Gem::Version.new('3')
+        return @rack2 if defined?(@rack2)
+
+        @rack2 = Rack.release.split('.').first.to_i < 3
       end
 
       def build_env(env, request, rack_input)
@@ -112,33 +113,75 @@ module V7CMS
         env['HTTP_VERSION'] ||= env['SERVER_PROTOCOL']
       end
 
-      # An error never escapes, except an interrupt, a signal or an exit.
-      def respond(request, app, env)
-        body = nil
-        started = false
-        status, headers, body = app.call(env)
-        started = true
-        send_headers(request.out, status, headers)
-        send_body(request.out, body)
+      # Builds the environment, calls the app and writes the response. An error
+      # never escapes, except an interrupt, a signal, an exit or NoMemoryError.
+      def respond(request, app, state)
+        env = request.env
+        state[:input] = Rack::RewindableInput.new(Input.new(request.in))
+        build_env(env, request, state[:input])
+        status, headers, state[:body] = app.call(env)
+        write_response(request.out, header_block(status, headers), state)
       rescue Exception => e # rubocop:disable Lint/RescueException
-        raise if e.is_a?(SignalException) || e.is_a?(SystemExit)
+        if e.is_a?(SignalException) || e.is_a?(SystemExit) || e.is_a?(NoMemoryError)
+          log_error(request, e)
+          raise
+        end
 
-        report(request, e, started)
+        report(request, e, state[:started])
       ensure
-        body.close if body.respond_to?(:close)
+        close_quietly(request, state[:body])
       end
 
-      def send_headers(out, status, headers)
-        out.print "Status: #{status}\r\n"
+      # The header block is complete before this is called; from the print on,
+      # a failure can no longer be answered with a 500.
+      def write_response(out, block, state)
+        state[:started] = true
+        out.print(block)
+        out.flush
+        send_body(out, state[:body])
+      end
+
+      def close_quietly(request, thing)
+        thing.close if thing.respond_to?(:close)
+      rescue StandardError => e
+        log_error(request, e)
+      end
+
+      # The input is closed, and the request finished, whatever happened before.
+      def cleanup(request, input)
+        close_quietly(request, input)
+      ensure
+        finish_quietly(request)
+      end
+
+      def finish_quietly(request)
+        request.finish
+      rescue StandardError => e
+        log_error(request, e) # the client has gone
+      end
+
+      # The whole header block, so a failure while making it writes nothing.
+      def header_block(status, headers)
+        block = String.new("Status: #{clean(status.to_s)}\r\n", encoding: Encoding::BINARY)
         headers.each do |key, values|
-          next if key.to_s.start_with?('rack.')
+          key = key.to_s
+          next if key.start_with?('rack.') || !valid_key?(key)
 
           Array(values).each do |value|
-            value.to_s.split("\n").each { |line| out.print "#{key}: #{line}\r\n" }
+            value.to_s.b.split(/\r?\n/).each { |line| block << key.b << ': ' << clean(line) << "\r\n" }
           end
         end
-        out.print "\r\n"
-        out.flush
+        block << "\r\n"
+      end
+
+      # A header name is a token: no control character, space or colon.
+      def valid_key?(key)
+        !key.empty? && !key.b.match?(/[\x00-\x20\x7f:]/n)
+      end
+
+      # Without control characters (a tab stays), so a value cannot end its line.
+      def clean(text)
+        text.b.delete("\x00-\x08\x0a-\x1f\x7f")
       end
 
       def send_body(out, body)

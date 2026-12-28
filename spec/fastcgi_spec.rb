@@ -3,6 +3,8 @@
 require 'spec_helper'
 require 'stringio'
 require 'json'
+require 'digest'
+require 'open3'
 
 RSpec.describe V7CMS::FastCGI do
   let(:rack2) { Gem::Version.new(Rack.release) < Gem::Version.new('3') }
@@ -37,6 +39,10 @@ RSpec.describe V7CMS::FastCGI do
   def serve(app, request = build_request)
     described_class.serve(request, app)
     request.out.string
+  end
+
+  def internal_error
+    "Status: 500\r\nContent-Type: text/plain\r\n\r\nInternal Server Error"
   end
 
   def ok_app(headers = {}, body = ['hi'])
@@ -344,7 +350,293 @@ RSpec.describe V7CMS::FastCGI do
   end
 
   it 'does not load the fcgi gem when v7cms is required' do
-    expect(described_class.method(:run).owner).to eq(described_class.singleton_class)
-    expect($LOADED_FEATURES.grep(%r{/fcgi\.(rb|so|bundle)\z})).to be_empty
+    code = 'require "v7cms"; print $LOADED_FEATURES.grep(/\\bfcgi\\b/).empty? && !defined?(FCGI)'
+    out, status = Open3.capture2e(RbConfig.ruby, '-Ilib', '-e', code, chdir: V7CMS.gem_root)
+
+    expect(status).to be_success, out
+    expect(out).to end_with('true')
+  end
+
+  describe 'a body whose close raises' do
+    it 'is logged, and nothing else changes' do
+      body = Class.new do
+        def each
+          yield 'x'
+        end
+
+        def close
+          raise 'close boom'
+        end
+      end.new
+      request = build_request
+      out = nil
+
+      expect { out = serve(ok_app({}, body), request) }.not_to raise_error
+      expect(out).to eq("Status: 200\r\n\r\nx")
+      expect(request.err.string).to include('RuntimeError', 'close boom')
+      expect(request.finished).to eq(1)
+    end
+  end
+
+  describe 'serve on every path' do
+    it 'answers 500 and survives when the environment cannot be built' do
+      request = build_request
+      request.env.define_singleton_method(:delete) { |*| raise 'env boom' }
+      called = false
+      out = serve(lambda { |_env|
+        called = true
+        [200, {}, []]
+      }, request)
+
+      expect(out).to eq(internal_error)
+      expect(called).to be(false)
+      expect(request.err.string).to include('env boom')
+      expect(request.finished).to eq(1)
+    end
+
+    it 'answers 500 when the request cannot give its environment' do
+      request = build_request
+      request.define_singleton_method(:env) { raise 'no env' }
+
+      expect(serve(ok_app, request)).to eq(internal_error)
+      expect(request.finished).to eq(1)
+    end
+
+    it 'answers 500 when the rewindable input cannot be created' do
+      allow(Rack::RewindableInput).to receive(:new).and_raise('input boom')
+      request = build_request
+
+      expect(serve(ok_app, request)).to eq(internal_error)
+      expect(request.err.string).to include('input boom')
+      expect(request.finished).to eq(1)
+    end
+
+    it 'finishes the request, and logs, when closing the input raises' do
+      input = Rack::RewindableInput.new(StringIO.new)
+      allow(input).to receive(:close).and_raise('close input boom')
+      allow(Rack::RewindableInput).to receive(:new).and_return(input)
+      request = build_request
+
+      expect { serve(ok_app, request) }.not_to raise_error
+      expect(request.err.string).to include('close input boom')
+      expect(request.finished).to eq(1)
+    end
+
+    it 'logs, and does not raise, when finish raises' do
+      request = build_request
+      request.define_singleton_method(:finish) { raise 'finish boom' }
+
+      expect { serve(ok_app, request) }.not_to raise_error
+      expect(request.err.string).to include('finish boom')
+    end
+  end
+
+  describe 'a failure while preparing headers' do
+    it 'gives a clean 500 when headers is nil' do
+      expect(serve(->(_env) { [200, nil, ['body']] })).to eq(internal_error)
+    end
+
+    it 'gives a clean 500 when a header value raises on to_s' do
+      value = Object.new
+      value.define_singleton_method(:to_s) { raise 'to_s boom' }
+      request = build_request
+      out = serve(ok_app({ 'x-a' => 'fine', 'x-b' => value }), request)
+
+      expect(out).to eq(internal_error)
+      expect(request.err.string).to include('to_s boom')
+    end
+
+    it 'gives a clean 500 when iterating the headers raises' do
+      headers = Object.new
+      headers.define_singleton_method(:each) { |*| raise 'each boom' }
+
+      expect(serve(->(_env) { [200, headers, []] })).to eq(internal_error)
+    end
+
+    it 'writes the header block with a single print' do
+      request = build_request
+      prints = []
+      allow(request.out).to receive(:print) { |*args| prints << args.join }
+      serve(ok_app({ 'x-a' => '1', 'x-b' => '2' }, []), request)
+
+      expect(prints).to eq(["Status: 200\r\nx-a: 1\r\nx-b: 2\r\n\r\n"])
+    end
+  end
+
+  describe 'header values and keys' do
+    it 'splits on CRLF and writes each line under the same key, so no header can be injected' do
+      out = serve(ok_app({ 'x-a' => "a\r\nSet-Cookie: x" }))
+
+      expect(out).to include("x-a: a\r\nx-a: Set-Cookie: x\r\n")
+      expect(out).not_to include("\r\nSet-Cookie")
+    end
+
+    it 'drops a bare carriage return' do
+      expect(serve(ok_app({ 'x-a' => "a\rSet-Cookie: x" }))).to include("x-a: aSet-Cookie: x\r\n")
+    end
+
+    it 'drops a NUL and other control characters, and DEL' do
+      out = serve(ok_app({ 'x-a' => "a\0b\x01c\x1fd\x7fe" }))
+
+      expect(out).to include("x-a: abcde\r\n")
+    end
+
+    it 'skips a header whose key is empty or has a control character, a space or a colon' do
+      bad = { '' => 'v', "x-a\r\nSet-Cookie" => 'v', 'x a' => 'v', 'x:a' => 'v', "x\0a" => 'v', "x\x7fa" => 'v' }
+      out = serve(ok_app(bad.merge('x-ok' => 'fine')))
+
+      expect(out).to eq("Status: 200\r\nx-ok: fine\r\n\r\nhi")
+    end
+
+    it 'leaves ordinary values, UTF-8 text and tabs unchanged' do
+      out = serve(ok_app({ 'x-a' => "caf\u00e9 \u2603\tend", 'x-b' => 'a, b; c="d"' }))
+
+      expect(out.b).to include("x-a: caf\u00e9 \u2603\tend\r\n".b, 'x-b: a, b; c="d"'.b)
+    end
+
+    it 'still writes nothing for an empty string value' do
+      expect(serve(ok_app({ 'x-a' => '', 'x-b' => 'y' }))).to eq("Status: 200\r\nx-b: y\r\n\r\nhi")
+    end
+
+    it 'does not crash on a value with invalid UTF-8 bytes' do
+      out = serve(ok_app({ 'x-a' => "a\xFFb" }))
+
+      expect(out.b).to include("x-a: a\xFFb\r\n".b)
+    end
+  end
+
+  describe 'which Rack it is running on' do
+    after { described_class.remove_instance_variable(:@rack2) if described_class.instance_variable_defined?(:@rack2) }
+
+    def rack2_with(release)
+      described_class.remove_instance_variable(:@rack2) if described_class.instance_variable_defined?(:@rack2)
+      allow(Rack).to receive(:release).and_return(release)
+      described_class.send(:rack2?)
+    end
+
+    it 'decides by the major version, so a Rack 3 prerelease is Rack 3' do
+      expect(rack2_with('3.0.0.beta1')).to be(false)
+      expect(rack2_with('2.2.26')).to be(true)
+      expect(rack2_with('3.2.9')).to be(false)
+    end
+
+    it 'decides once per process' do
+      expect(rack2_with('2.2.26')).to be(true)
+      allow(Rack).to receive(:release).and_return('3.2.9')
+
+      expect(described_class.send(:rack2?)).to be(true)
+      expect(Rack).not_to receive(:release)
+      described_class.send(:rack2?)
+    end
+  end
+
+  describe 'errors that are not survived' do
+    it 'logs and re-raises NoMemoryError, still finishing the request' do
+      request = build_request
+
+      expect { serve(->(_env) { raise NoMemoryError, 'out of memory' }, request) }.to raise_error(NoMemoryError)
+      expect(request.err.string).to include('NoMemoryError', 'out of memory')
+      expect(request.finished).to eq(1)
+    end
+
+    it 'still catches other errors, such as a NotImplementedError' do
+      expect(serve(->(_env) { raise NotImplementedError })).to eq(internal_error)
+    end
+  end
+
+  describe V7CMS::FastCGI::Input do
+    let(:input) { described_class.new(StringIO.new(+'hello world')) }
+
+    it 'returns nil and empties the buffer at the end of input' do
+      input.read
+      buffer = +'stale'
+
+      expect(input.read(4, buffer)).to be_nil
+      expect(buffer).to eq('')
+    end
+
+    it 'returns the data and fills the buffer otherwise' do
+      buffer = +'stale'
+
+      expect(input.read(5, buffer)).to eq('hello')
+      expect(buffer).to eq('hello')
+    end
+
+    it 'passes binary data with invalid UTF-8 bytes through byte for byte' do
+      bytes = (0..255).map(&:chr).join.b * 3
+      binary = described_class.new(StringIO.new(bytes.dup))
+      buffer = +''
+      got = +''.b
+      while (chunk = binary.read(100, buffer))
+        got << chunk.b
+        expect(buffer.b).to eq(chunk.b)
+      end
+
+      expect(got).to eq(bytes)
+    end
+  end
+
+  describe 'larger bodies' do
+    def digest_app
+      lambda { |env|
+        input = env['rack.input']
+        digest = Digest::SHA256.new
+        while (chunk = input.read(65_536))
+          digest.update(chunk)
+        end
+        [200, {}, [digest.hexdigest]]
+      }
+    end
+
+    it 'reads a 3 MB body through serve intact' do
+      data = Random.new(42).bytes(3 * 1024 * 1024)
+      request = build_request(env: { 'REQUEST_METHOD' => 'POST', 'CONTENT_LENGTH' => data.bytesize.to_s }, body: data)
+      out = serve(digest_app, request)
+
+      expect(out.split("\r\n\r\n", 2).last).to eq(Digest::SHA256.hexdigest(data))
+    end
+
+    it 'parses a multipart form upload with the application\'s own request parsing' do
+      boundary = 'v7cmsBoundary7f3a'
+      file = Random.new(7).bytes(2 * 1024 * 1024)
+      head = "--#{boundary}\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nA title\r\n" \
+             "--#{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"blob.bin\"\r\n" \
+             "Content-Type: application/octet-stream\r\n\r\n"
+      body = head.b + file + "\r\n--#{boundary}--\r\n".b
+      app = lambda { |env|
+        params = Rack::Request.new(env).POST
+        upload = params['file']
+        data = upload[:tempfile].read
+        info = { title: params['title'], name: upload[:filename], size: data.bytesize,
+                 sha256: Digest::SHA256.hexdigest(data) }
+        [200, {}, [JSON.generate(info)]]
+      }
+      request = build_request(env: { 'REQUEST_METHOD' => 'POST', 'CONTENT_TYPE' => "multipart/form-data; boundary=#{boundary}",
+                                     'CONTENT_LENGTH' => body.bytesize.to_s }, body: body)
+
+      result = JSON.parse(serve(app, request).split("\r\n\r\n", 2).last)
+
+      expect(result).to eq('title' => 'A title', 'name' => 'blob.bin', 'size' => file.bytesize,
+                           'sha256' => Digest::SHA256.hexdigest(file))
+    end
+  end
+
+  describe 'responses without a body' do
+    it 'writes only the header block for a HEAD response with an empty body' do
+      request = build_request(env: { 'REQUEST_METHOD' => 'HEAD' })
+
+      expect(serve(ok_app({ 'content-length' => '12' }, []), request)).to eq("Status: 200\r\ncontent-length: 12\r\n\r\n")
+    end
+
+    it 'writes only the header block for a 204' do
+      expect(serve(->(_env) { [204, { 'x-a' => 'b' }, []] })).to eq("Status: 204\r\nx-a: b\r\n\r\n")
+    end
+
+    it 'writes no body bytes for a HEAD request to the real application' do
+      request = build_request(env: { 'REQUEST_METHOD' => 'HEAD', 'PATH_INFO' => '/health', 'REQUEST_PATH' => '/health' })
+      _head, body = serve(app, request).split("\r\n\r\n", 2)
+
+      expect(body.to_s).to eq('')
+    end
   end
 end
