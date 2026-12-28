@@ -15,7 +15,7 @@ Gem::Specification.new do |spec|
     Designed for simplicity and easy deployment on shared hosting or containers.
   DESC
   spec.homepage      = 'https://github.com/bennyfactor/v7cms'
-  spec.license       = 'MIT'
+  spec.license       = 'EUPL-1.2'
 
   spec.required_ruby_version = '>= 3.4'
 
