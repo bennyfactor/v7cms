@@ -61,7 +61,7 @@ Gem::Specification.new do |spec|
 
   # XML generation for feeds
   spec.add_dependency 'builder', '~> 3.2'
-  spec.add_dependency 'nokogiri', '~> 1.19', '>= 1.19.5'
+  spec.add_dependency 'nokogiri', '~> 1.19', '>= 1.19.8'
 
   # Image/Asset handling
   spec.add_dependency 'fastimage', '~> 2.3'
