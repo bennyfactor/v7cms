@@ -157,6 +157,13 @@ module V7CMS
       # never escapes, except an interrupt, a signal, an exit or NoMemoryError.
       def respond(request, app, state)
         env = request.env
+        # Rack::RewindableInput copies the whole request body to a temporary
+        # file on the first read. That is deliberate: Rack 2 requires
+        # rack.input to be rewindable, and it is what Rack's own handler did.
+        # So a streaming body cannot answer part of a request before the rest
+        # of it has arrived; this handler does not offer that. (Apache's
+        # mod_fcgid, which this handler is for, spools the request body itself
+        # before it hands the request over, so nothing is lost there.)
         state[:input] = Rack::RewindableInput.new(Input.new(request.in))
         build_env(env, request, state[:input])
         status, headers, state[:body] = app.call(env)
