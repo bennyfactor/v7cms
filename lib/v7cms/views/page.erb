@@ -9,7 +9,7 @@
                         <% if index > 0 %>
                             <span class="mx-2">/</span>
                         <% end %>
-                        <a href="/<%= h(parent.full_slug_path) %>" class="text-blue-600 hover:text-blue-800 transition">
+                        <a href="<%= h(parent.public_path) %>" class="text-blue-600 hover:text-blue-800 transition">
                             <%= h(parent.public_title) %>
                         </a>
                     </li>
@@ -51,7 +51,7 @@
             <ul class="space-y-2">
                 <% @page.published_children.each do |child| %>
                     <li>
-                        <a href="/<%= h(child.full_slug_path) %>" class="text-blue-600 hover:text-blue-800 font-semibold transition">
+                        <a href="<%= h(child.public_path) %>" class="text-blue-600 hover:text-blue-800 font-semibold transition">
                             <%= h(child.public_title) %>
                         </a>
                     </li>
@@ -62,7 +62,7 @@
 
         <footer class="mt-12 pt-6 border-t">
             <% if @page.parent %>
-                <a href="/<%= h(@page.parent.full_slug_path) %>" class="text-blue-600 hover:text-blue-800 font-semibold transition">
+                <a href="<%= h(@page.parent.public_path) %>" class="text-blue-600 hover:text-blue-800 font-semibold transition">
                     ← Back to <%= h(@page.parent.public_title) %>
                 </a>
             <% else %>

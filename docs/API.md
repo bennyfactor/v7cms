@@ -18,6 +18,8 @@ In the tables below, `Yes (admin)` means an admin login is required; the `includ
 
 ## Answers to a request without a login
 
+A page whose address starts with `api` (for example `api/guide`) is served and linked at `/pages/api/guide`; a visitor without a login who opens the old `/api/guide` address (`GET` or `HEAD`, a published page, no API route at that path) gets a `301` to `/pages/api/guide` instead of the `401` below.
+
 The `401` is JSON (`{"error":"Unauthorized"}`) unless the request asks for HTML and not JSON: a `GET` or `HEAD` whose `Accept` header lists `text/html` and does not list `application/json` (what a browser sends when someone types an API address) gets an HTML page saying sign in is required, with a link to `/admin/`. A missing `Accept` header, `*/*` (what `curl` and `fetch` send), or anything naming `application/json` gets JSON, and so does every other method. No `WWW-Authenticate` header is sent, so a browser shows no password prompt. Under Apache, when the generated `.htaccess` names the site's own `error/401.*` page, the HTML answer is handed back to Apache, which serves the site's page with status `401` (see [DEPLOYMENT.md](DEPLOYMENT.md)).
 
 ## System

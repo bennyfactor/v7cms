@@ -332,12 +332,63 @@ module V7CMS
       true
     end
 
+    # Every route the app defines under /api, for any verb, as the patterns the
+    # router matches with. Computed on first use, when all routes are defined,
+    # and kept: the route table does not change while the app runs. Walks the
+    # class and its parents the way Sinatra's dispatch does.
+    def self.api_route_matchers
+      @api_route_matchers ||= begin
+        klass = self
+        patterns = []
+        while klass.respond_to?(:routes)
+          klass.routes.each do |verb, routes|
+            next if verb == 'HEAD'
+
+            routes.map(&:first).each do |pattern|
+              path = pattern.to_s
+              patterns << pattern if path == '/api' || path.start_with?('/api/')
+            end
+          end
+          klass = klass.superclass
+        end
+        patterns.freeze
+      end
+    end
+
+    # Splits a path into the part after the leading slash the way the vanity
+    # catch-all does, so an encoded spelling names the same page.
+    VANITY_PATTERN = Mustermann.new('/*', **mustermann_opts)
+
+    # An old link to a published page whose address starts with api. The page is
+    # now served under /pages/, because /api is the admin API. The path must
+    # match no API route, so a page can never shadow one; only GET and HEAD.
+    def moved_page_for_api_path
+      return unless request.get? || request.head?
+      return if self.class.api_route_matchers.any? { |pattern| pattern.match(routed_path) }
+
+      splat = VANITY_PATTERN.params(routed_path)&.fetch('splat', nil)&.first
+      slug_path = strip_trailing_slash(splat.to_s)
+      return if slug_path.empty? || slug_path.include?('.')
+
+      resolve_page(slug_path)
+    end
+
     # Runs before route matching, so an unknown /api/ path is answered 401 too
-    # and the API does not reveal which routes exist.
+    # and the API does not reveal which routes exist. The one exception is an
+    # old link to a published page under /api, which goes to its new address
+    # (never cached, so a later change of the page is not masked).
     before do
       next unless api_request?
+      next if self.class.public_api_route?(request.request_method, routed_path)
 
-      require_login unless self.class.public_api_route?(request.request_method, routed_path)
+      unless logged_in? && current_user.admin?
+        page = moved_page_for_api_path
+        if page
+          headers 'Cache-Control' => 'no-store'
+          redirect page.public_path, 301
+        end
+      end
+      require_login
     end
 
     # Nothing a protected API route says may be stored by a cache, whatever the
