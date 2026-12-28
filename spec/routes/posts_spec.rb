@@ -3,6 +3,14 @@ require 'spec_helper'
 RSpec.describe 'Posts API Routes' do
   let(:user) { User.create!(email: 'author@example.com', provider: 'google_oauth2', uid: '12345', name: 'Author', admin: true) }
 
+  # Every API route needs a login by default; examples about the logged-out
+  # answer say so with `without_login`.
+  before { env 'rack.session', { user_id: user.id } }
+
+  def without_login
+    env 'rack.session', {}
+  end
+
   def login_as_user
     { 'rack.session' => { user_id: user.id } }
   end
@@ -203,10 +211,11 @@ RSpec.describe 'Posts API Routes' do
     context 'with draft post' do
       let!(:draft) { Post.create!(title: 'Draft', slug: 'draft', content: 'Draft', status: 'draft') }
 
-      it 'returns 404 for unpublished posts when not logged in' do
+      it 'answers 401 for a post when not logged in' do
+        without_login
         get "/api/posts/#{draft.id}"
 
-        expect(last_response.status).to eq(404)
+        expect(last_response.status).to eq(401)
       end
 
       it 'returns draft post when logged in' do
@@ -222,6 +231,7 @@ RSpec.describe 'Posts API Routes' do
   describe 'POST /api/posts' do
     context 'when not logged in' do
       it 'returns 401 unauthorized' do
+        without_login
         post '/api/posts', { title: 'New Post', content: 'Content' }.to_json, { 'CONTENT_TYPE' => 'application/json' }
 
         expect(last_response.status).to eq(401)
@@ -303,6 +313,7 @@ RSpec.describe 'Posts API Routes' do
 
     context 'when not logged in' do
       it 'returns 401 unauthorized' do
+        without_login
         put "/api/posts/#{post.id}", { title: 'Updated' }.to_json, { 'CONTENT_TYPE' => 'application/json' }
 
         expect(last_response.status).to eq(401)
@@ -380,6 +391,7 @@ RSpec.describe 'Posts API Routes' do
 
     context 'when not logged in' do
       it 'returns 401 unauthorized' do
+        without_login
         delete "/api/posts/#{post.id}"
 
         expect(last_response.status).to eq(401)
@@ -425,6 +437,7 @@ RSpec.describe 'Posts API Routes' do
     end
 
     it 'requires authentication' do
+      without_login
       put "/api/posts/#{post_record.id}/status",
         { status: 'ready' }.to_json,
         { 'CONTENT_TYPE' => 'application/json', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest' }
@@ -449,6 +462,7 @@ RSpec.describe 'Posts API Routes' do
     end
 
     it 'requires authentication' do
+      without_login
       post "/api/posts/#{post_record.id}/publish",
         nil,
         { 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest' }

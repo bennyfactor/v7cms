@@ -75,7 +75,10 @@ RSpec.describe 'Handing an HTML 404 back to Apache', type: :request do
 
   describe 'with one condition switched off' do
     it 'leaves an API 404 alone' do
-      response = visit('/api/nothing-here')
+      admin = V7CMS::User.create!(email: 'a@example.com', name: 'A', provider: 'google_oauth2', uid: '1', admin: true)
+      env 'rack.session', { user_id: admin.id }
+      send(:get, '/api/nothing-here', {}, apache)
+      response = last_response
       expect(response.status).to eq(404)
       expect(response.headers['Location']).to be_nil
       expect(JSON.parse(response.body)).to eq('error' => 'Not found')

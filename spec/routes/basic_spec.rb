@@ -31,7 +31,14 @@ RSpec.describe 'Basic Routes' do
   end
 
   describe 'GET /api' do
-    it 'returns API welcome message' do
+    it 'requires a login' do
+      get '/api'
+      expect(last_response.status).to eq(401)
+    end
+
+    it 'returns API welcome message when logged in' do
+      admin = User.create!(email: 'admin@example.com', provider: 'google_oauth2', uid: '1', name: 'Admin', admin: true)
+      env 'rack.session', { user_id: admin.id }
       get '/api'
       expect(last_response).to be_ok
       expect(last_response.content_type).to include('application/json')

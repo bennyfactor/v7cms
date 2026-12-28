@@ -3,6 +3,14 @@ require 'spec_helper'
 RSpec.describe 'Tags API', type: :request do
   let(:user) { User.create!(email: 'admin@example.com', provider: 'google_oauth2', uid: '12345', admin: true) }
 
+  # Every API route needs a login by default; examples about the logged-out
+  # answer say so with `without_login`.
+  before { env 'rack.session', { user_id: user.id } }
+
+  def without_login
+    env 'rack.session', {}
+  end
+
   def login_as(user)
     env 'rack.session', { user_id: user.id }
   end
@@ -64,15 +72,18 @@ RSpec.describe 'Tags API', type: :request do
       expect(data['tags']).to eq([])
     end
 
-    it 'is accessible without authentication' do
+    it 'answers 401 for /api/tags without a login' do
+      without_login
       get '/api/tags'
-      expect(last_response.status).to eq(200)
+
+      expect(last_response.status).to eq(401)
     end
   end
 
   describe 'POST /api/tags' do
     context 'when not logged in' do
       it 'returns 401 unauthorized' do
+        without_login
         post '/api/tags', { name: 'New Tag' }.to_json, json_headers
 
         expect(last_response.status).to eq(401)
@@ -133,6 +144,7 @@ RSpec.describe 'Tags API', type: :request do
 
     context 'when not logged in' do
       it 'returns 401 unauthorized' do
+        without_login
         put "/api/tags/#{tag.id}", { name: 'Updated' }.to_json, json_headers
 
         expect(last_response.status).to eq(401)
@@ -191,6 +203,7 @@ RSpec.describe 'Tags API', type: :request do
 
     context 'when not logged in' do
       it 'returns 401 unauthorized' do
+        without_login
         delete "/api/tags/#{tag.id}", {}, { 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest' }
 
         expect(last_response.status).to eq(401)

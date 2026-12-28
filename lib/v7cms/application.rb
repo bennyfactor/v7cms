@@ -256,6 +256,37 @@ module V7CMS
       env['PATH_INFO'] = path
     end
 
+    # Every path under /api/ needs an admin login unless it is listed here.
+    # Deny by default: a route added later is protected without anyone adding
+    # require_login to it (the per-route calls stay as a second lock). Keep this
+    # list short; every entry says why it is public.
+    PUBLIC_API_ROUTES = [
+      { verb: 'GET', path: '/api/auth/me',
+        why: 'the public pages\' admin bar and the admin app ask who is logged in; it answers "not logged in" itself' },
+      { verb: 'GET', path: '/api/auth/csrf',
+        why: 'the login forms need the token before a session exists' },
+      { verb: 'POST', path: '/api/auth/logout',
+        why: 'clearing the session and the admin marker cookie must work when the session has already expired' },
+      { verb: 'GET', path: '/api/posts/:id/comments',
+        why: 'public comments on published posts (comments.js)' },
+      { verb: 'POST', path: '/api/posts/:id/comments',
+        why: 'visitors submit comments on published posts (comments.js); reCAPTCHA and moderation apply' },
+    ].each { |entry| entry[:matcher] = Mustermann.new(entry[:path]) }.each(&:freeze).freeze
+
+    def self.public_api_route?(verb, path)
+      verb = 'GET' if verb.to_s.upcase == 'HEAD'
+      PUBLIC_API_ROUTES.any? { |entry| entry[:verb] == verb.to_s.upcase && !entry[:matcher].match(path).nil? }
+    end
+
+    # Runs before route matching, so an unknown /api/ path is answered 401 too
+    # and the API does not reveal which routes exist.
+    before do
+      path = request.path_info
+      next unless path == '/api' || path.start_with?('/api/')
+
+      require_login unless self.class.public_api_route?(request.request_method, path)
+    end
+
     # Handle vanity URL redirects (for non-Apache deployments like Docker/Rack)
     # Apache handles these via .htaccess, but we need Sinatra fallback for Rack/Puma
     before do

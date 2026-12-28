@@ -22,6 +22,8 @@ RSpec.describe 'Assets API', type: :request do
   end
 
   describe 'GET /api/assets' do
+    before { login_as(admin_user) }
+
     it 'returns empty array when no assets' do
       get '/api/assets'
       expect(last_response).to be_ok
@@ -65,6 +67,8 @@ RSpec.describe 'Assets API', type: :request do
   end
 
   describe 'GET /api/assets/:id' do
+    before { login_as(admin_user) }
+
     it 'returns asset details' do
       asset = V7CMS::Asset.create!(asset_attributes)
 

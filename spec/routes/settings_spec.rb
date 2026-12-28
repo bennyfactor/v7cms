@@ -3,6 +3,14 @@ require 'spec_helper'
 RSpec.describe 'Settings Routes' do
   let(:user) { User.create!(email: 'admin@example.com', provider: 'google_oauth2', uid: '12345', name: 'Admin', admin: true) }
 
+  # Every API route needs a login by default; examples about the logged-out
+  # answer say so with `without_login`.
+  before { env 'rack.session', { user_id: user.id } }
+
+  def without_login
+    env 'rack.session', {}
+  end
+
   describe 'GET /api/settings' do
     it 'returns current settings' do
       get '/api/settings'
@@ -13,10 +21,11 @@ RSpec.describe 'Settings Routes' do
       expect(data['settings']['site_title']).to eq('v7cms')
     end
 
-    it 'works without authentication' do
+    it 'answers 401 for /api/settings without a login' do
+      without_login
       get '/api/settings'
 
-      expect(last_response).to be_ok
+      expect(last_response.status).to eq(401)
     end
 
     it 'includes all settings fields' do
@@ -59,6 +68,7 @@ RSpec.describe 'Settings Routes' do
   describe 'PUT /api/settings' do
     context 'when not logged in' do
       it 'returns 401 unauthorized' do
+        without_login
         put '/api/settings',
           { site_title: 'New Title' }.to_json,
           { 'CONTENT_TYPE' => 'application/json' }
@@ -219,9 +229,11 @@ RSpec.describe 'Settings Routes' do
       expect(minimal['label']).to eq('Minimal')
     end
 
-    it 'works without authentication' do
+    it 'answers 401 for /api/settings/post-layouts without a login' do
+      without_login
       get '/api/settings/post-layouts'
-      expect(last_response).to be_ok
+
+      expect(last_response.status).to eq(401)
     end
   end
 
@@ -278,6 +290,7 @@ RSpec.describe 'Settings Routes' do
   describe 'POST /api/settings/reset' do
     context 'when not logged in' do
       it 'returns 401 unauthorized' do
+        without_login
         post '/api/settings/reset', {}, { 'CONTENT_TYPE' => 'application/json' }
 
         expect(last_response.status).to eq(401)

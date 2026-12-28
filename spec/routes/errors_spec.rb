@@ -91,6 +91,12 @@ RSpec.describe 'Custom Error Pages' do
   end
 
   describe 'API error handlers preserve JSON responses' do
+    # API routes need a login, so these examples are signed in.
+    before do
+      admin = User.create!(email: 'admin@example.com', provider: 'google_oauth2', uid: '1', name: 'Admin', admin: true)
+      env 'rack.session', { user_id: admin.id }
+    end
+
     it 'returns JSON body with correct content type for API 404 errors' do
       get '/api/posts/99999'
       expect(last_response.status).to eq(404)
@@ -100,6 +106,7 @@ RSpec.describe 'Custom Error Pages' do
     end
 
     it 'returns error for unauthorized API access' do
+      env 'rack.session', {}
       get '/api/users'
       expect(last_response.status).to eq(401)
       expect(last_response.body).not_to be_empty
