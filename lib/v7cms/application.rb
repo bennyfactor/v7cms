@@ -371,6 +371,11 @@ module V7CMS
       return if slug_path.empty? || slug_path.include?('.')
 
       resolve_page(slug_path)
+    rescue StandardError => e
+      # The redirect is a courtesy. If the lookup fails (the database is
+      # locked or down), the request still gets its 401.
+      warn "[v7cms] page lookup for an /api path failed: #{e.class}: #{e.message}"
+      nil
     end
 
     # Runs before route matching, so an unknown /api/ path is answered 401 too

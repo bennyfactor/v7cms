@@ -132,6 +132,16 @@ RSpec.describe 'Pages whose address starts with /api', type: :request do
       expect(last_response.status).to eq(401)
     end
 
+    # The page lookup is a courtesy. If the database fails during it, the
+    # request must still get the 401 it would have got, not a 500.
+    it 'answers 401, and says why on stderr, when the page lookup fails' do
+      allow(V7CMS::Page).to receive(:published).and_raise(ActiveRecord::StatementInvalid, 'database is locked')
+
+      expect { get '/api/guide' }.to output(/page lookup.*database is locked/).to_stderr
+      expect(last_response.status).to eq(401)
+      expect(last_response.headers['Location']).to be_nil
+    end
+
     it 'answers 401 to a POST' do
       post '/api/guide'
       expect(last_response.status).to eq(401)
