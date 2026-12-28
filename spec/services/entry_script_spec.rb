@@ -112,6 +112,127 @@ RSpec.describe V7CMS::EntryScript do
 
       expect(content_at_rename).to include("puts 'old'")
       expect(File.read(target)).to include('V7CMS::FastCGI.run')
+      expect(Dir.children(root)).to contain_exactly('index.fcgi', 'index.fcgi.bak')
+    end
+
+    it 'saves the old file beside it as index.fcgi.bak, mode 0644, and says so' do
+      File.write(target, old_script('#!/home/site/ruby'))
+      File.chmod(0o755, target)
+
+      result = script.refresh
+
+      backup = File.join(root, 'index.fcgi.bak')
+      expect(File.read(backup)).to eq(old_script('#!/home/site/ruby'))
+      expect(File.stat(backup).mode & 0o777).to eq(0o644)
+      expect(result).to include('Updated').and include("was saved as #{backup}")
+    end
+
+    it 'overwrites an older copy' do
+      File.write(File.join(root, 'index.fcgi.bak'), 'much older')
+      File.chmod(0o600, File.join(root, 'index.fcgi.bak'))
+      File.write(target, old_script('#!/opt/ruby'))
+      script.refresh
+
+      expect(File.read(File.join(root, 'index.fcgi.bak'))).to eq(old_script('#!/opt/ruby'))
+      expect(File.stat(File.join(root, 'index.fcgi.bak')).mode & 0o777).to eq(0o644)
+    end
+
+    it 'does not write through a symbolic link that stands where the copy goes' do
+      elsewhere = File.join(root, 'elsewhere')
+      File.write(elsewhere, 'keep me')
+      File.symlink(elsewhere, File.join(root, 'index.fcgi.bak'))
+      File.write(target, old_script('#!/opt/ruby'))
+      script.refresh
+
+      expect(File.read(elsewhere)).to eq('keep me')
+      expect(File.read(File.join(root, 'index.fcgi.bak'))).to eq(old_script('#!/opt/ruby'))
+    end
+
+    it 'makes no copy when it creates the file or when the file is already current' do
+      script.refresh
+      script.refresh
+
+      expect(Dir.children(root)).to eq(['index.fcgi'])
+    end
+
+    it 'does not replace the file when the copy cannot be saved' do
+      File.write(target, old_script('#!/opt/ruby'))
+      Dir.mkdir(File.join(root, 'index.fcgi.bak'))
+
+      expect { script.refresh }.to raise_error(SystemCallError)
+      expect(File.read(target)).to include("puts 'old'")
+    end
+
+    it 'strips a UTF-8 byte order mark before the shebang, keeps the shebang and does not write the mark back' do
+      File.binwrite(target, "\xEF\xBB\xBF#!/home/site/ruby\n# v7cms-entry-script: 1\nputs 'old'\n")
+
+      result = script.refresh
+
+      expect(File.binread(target)).to eq(template.sub(/\A[^\n]*/, '#!/home/site/ruby').b)
+      expect(File.binread(target)).not_to start_with("\xEF\xBB\xBF".b)
+      expect(result).to include('Updated').and include('1')
+      expect(File.binread(File.join(root, 'index.fcgi.bak'))).to start_with("\xEF\xBB\xBF#!".b)
+    end
+
+    it 'replaces a current script that only has a byte order mark' do
+      File.binwrite(target, "\xEF\xBB\xBF".b + template.b)
+
+      expect(script.refresh).to include('Updated')
+      expect(File.binread(target)).to eq(template.b)
+    end
+
+    it 'fixes the mode of a current file, and says it did' do
+      script.refresh
+      File.chmod(0o644, target)
+
+      result = script.refresh
+
+      expect(result).to include('already current').and include('0644').and include('0755')
+      expect(File.stat(target).mode & 0o777).to eq(0o755)
+      expect(Dir.children(root)).to eq(['index.fcgi'])
+    end
+
+    it 'does not mention the mode of a current file that is already 0755' do
+      script.refresh
+
+      expect(script.refresh).not_to include('mode')
+    end
+
+    it 'treats a file that is not valid UTF-8 as having no marker, and replaces it' do
+      binary = "\xFF\xFE\x00garbage \xC3\x28\n# v7cms-entry-script: 99\n".b
+      File.binwrite(target, binary)
+
+      result = nil
+      expect { result = script.refresh }.not_to raise_error
+
+      expect(File.binread(target)).to eq(template.b)
+      expect(File.binread(File.join(root, 'index.fcgi.bak'))).to eq(binary)
+      expect(result).to include('Updated').and include('none')
+    end
+
+    it 'keeps a plain shebang first line of a file that is otherwise not valid UTF-8' do
+      File.binwrite(target, "#!/opt/ruby\n\xFF\xFE garbage\n".b)
+
+      script.refresh
+
+      expect(File.read(target).lines.first).to eq("#!/opt/ruby\n")
+    end
+
+    it 'refuses when index.fcgi is a symbolic link, and changes nothing' do
+      real = File.join(root, 'real.fcgi')
+      File.write(real, old_script('#!/opt/ruby'))
+      File.symlink(real, target)
+
+      expect { script.refresh }.to raise_error(V7CMS::EntryScript::Error, a_string_including('symbolic link', 'yourself'))
+      expect(File.symlink?(target)).to be(true)
+      expect(File.read(real)).to eq(old_script('#!/opt/ruby'))
+      expect(Dir.children(root)).to contain_exactly('index.fcgi', 'real.fcgi')
+    end
+
+    it 'refuses a dangling symbolic link too' do
+      File.symlink(File.join(root, 'missing'), target)
+
+      expect { script.refresh }.to raise_error(V7CMS::EntryScript::Error)
       expect(Dir.children(root)).to eq(['index.fcgi'])
     end
 
@@ -121,7 +242,7 @@ RSpec.describe V7CMS::EntryScript do
 
       expect { script.refresh }.to raise_error(Errno::EACCES)
       expect(File.read(target)).to include("puts 'old'")
-      expect(Dir.children(root)).to eq(['index.fcgi'])
+      expect(Dir.children(root)).not_to include(a_string_including('.tmp'))
     end
   end
 
@@ -161,6 +282,31 @@ RSpec.describe V7CMS::EntryScript do
     def run_task(name)
       Rake::Task[name].reenable
       Rake::Task[name].invoke
+    end
+
+    it 'v7cms:fcgi uses the project root v7cms:htaccess uses, whatever PROJECT_ROOT says' do
+      other = Dir.mktmpdir('v7cms_other_root')
+      stub_const('ENV', ENV.to_h.merge('PROJECT_ROOT' => other))
+
+      expect { run_task('v7cms:fcgi') }.to output(include(target)).to_stdout
+      expect(File).to exist(target)
+      expect(Dir.children(other)).to be_empty
+    ensure
+      FileUtils.rm_rf(other)
+    end
+
+    it 'v7cms:fcgi stops with the reason when index.fcgi is a symbolic link' do
+      File.write(File.join(root, 'real.fcgi'), old_script('#!/opt/ruby'))
+      File.symlink(File.join(root, 'real.fcgi'), target)
+
+      expect { run_task('v7cms:fcgi') }.to raise_error(SystemExit).and output(/symbolic link/).to_stderr
+      expect(File.read(File.join(root, 'real.fcgi'))).to eq(old_script('#!/opt/ruby'))
+    end
+
+    it 'v7cms:fcgi says where the old file was saved' do
+      File.write(target, old_script('#!/opt/ruby'))
+
+      expect { run_task('v7cms:fcgi') }.to output(/index\.fcgi\.bak/).to_stdout
     end
 
     it 'v7cms:fcgi creates, then reports already current' do

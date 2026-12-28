@@ -278,9 +278,17 @@ namespace :v7cms do
 
   desc 'Update index.fcgi from the gem template, keeping its shebang (restart the app processes afterwards)'
   task :fcgi do
-    project_root = ENV['PROJECT_ROOT'] || (defined?(V7CMS) && V7CMS.respond_to?(:project_root) ? V7CMS.project_root : Dir.pwd)
+    require 'v7cms'
 
-    puts V7CMS::EntryScript.new(project_root: project_root).refresh
+    # The same project root v7cms:htaccess uses (the current directory), never
+    # a different one picked by an environment variable.
+    project_root = V7CMS.project_root
+
+    begin
+      puts V7CMS::EntryScript.new(project_root: project_root).refresh
+    rescue V7CMS::EntryScript::Error => e
+      abort "Error: #{e.message}"
+    end
   end
 
   desc 'Generate .htaccess file for Apache/FastCGI deployment'
