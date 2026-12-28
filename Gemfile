@@ -36,7 +36,7 @@ gem 'swagger-blocks', '~> 3.0'
 
 # XML generation for feeds
 gem 'builder', '~> 3.2'
-gem 'nokogiri', '~> 1.19', '>= 1.19.5'
+gem 'nokogiri', '~> 1.19', '>= 1.19.8'
 
 # Ruby 3.5 stdlib extractions
 gem 'csv', '~> 3.0'
