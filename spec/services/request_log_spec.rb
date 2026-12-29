@@ -100,6 +100,13 @@ RSpec.describe V7CMS::RequestLog do
       expect(lines).to eq(["2026-12-26T09:05:07-08:00\tGET\t/pages/x\t400\thanded-back"])
     end
 
+    it 'marks a 500 that was handed back to Apache, and logs the 500 Apache will answer' do
+      headers = { 'Location' => V7CMS::Application::SERVER_ERROR_HANDBACK_PATH }
+      described_class.record(env_for('/feed/rss'), 200, headers)
+
+      expect(lines).to eq(["2026-12-26T09:05:07-08:00\tGET\t/feed/rss\t500\thanded-back"])
+    end
+
     it 'marks a 403 that was handed back to Apache, and logs the 403 Apache will answer' do
       headers = { 'Location' => V7CMS::Application::FORBIDDEN_HANDBACK_PATH }
       described_class.record(env_for('/auth/google_oauth2/callback'), 200, headers)

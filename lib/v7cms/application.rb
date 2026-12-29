@@ -176,8 +176,11 @@ module V7CMS
     FORBIDDEN_HANDBACK_PATH = '/__v7cms_forbidden__'
     # And for the 400 a path that is not valid UTF-8 gets from a browser.
     BAD_REQUEST_HANDBACK_PATH = '/__v7cms_bad_request__'
+    # And for the 500 a request the app fails on gets (see the error 500 block).
+    SERVER_ERROR_HANDBACK_PATH = '/__v7cms_server_error__'
     HANDBACK_PATHS = { 404 => NOT_FOUND_HANDBACK_PATH, 401 => UNAUTHORIZED_HANDBACK_PATH,
-                       403 => FORBIDDEN_HANDBACK_PATH, 400 => BAD_REQUEST_HANDBACK_PATH, }.freeze
+                       403 => FORBIDDEN_HANDBACK_PATH, 400 => BAD_REQUEST_HANDBACK_PATH,
+                       500 => SERVER_ERROR_HANDBACK_PATH, }.freeze
     @htaccess_cache = {}
 
     class << self
@@ -249,13 +252,38 @@ module V7CMS
         return body.is_a?(Array) ? body.join : body.to_s
       end
 
+      if hand_back_server_error?
+        status 200
+        content_type :html
+        headers 'Location' => SERVER_ERROR_HANDBACK_PATH, 'Cache-Control' => 'no-store'
+        return ''
+      end
+
+      # Without the hand-back only a plain .html page can be sent as it is: an
+      # .shtml or .php file read here would go out with its includes or its
+      # source unprocessed.
       error_file = self.class.find_error_page(500)
-      if error_file
+      if error_file && File.extname(error_file) == '.html'
         content_type :html
         File.read(error_file)
       else
+        content_type :text
         "Internal Server Error"
       end
+    end
+
+    # Every condition for handing a 500 back to Apache, which then serves the
+    # site's own 500 page (like hand_back_not_found?). An API request keeps its
+    # own answer. This runs after a failure, so it must not raise: when anything
+    # here fails the answer is the plain 500.
+    def hand_back_server_error?
+      return false if env['v7cms.static_build']
+      return false unless env['SERVER_SOFTWARE'].to_s.include?('Apache')
+      return false if api_request?
+
+      self.class.site_error_page_wired?(500)
+    rescue StandardError
+      false
     end
 
     # Collect static rebuilds triggered during this request and run them once

@@ -5,6 +5,14 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.15] - 2026-12-29
+
+### Changed
+- **A request the app fails on is handed back to the site's own 500 page.** Under Apache, when the site has its own `error/500.*` named in the generated `.htaccess`, a 500 from the app is handed back through a fifth reserved path, `/__v7cms_server_error__` (answered `500` by a rewrite rule), and Apache serves the site's page with its server-side includes expanded, as it already did for a 500 of its own. API requests keep their own answer, and so does the static builder. Regenerate `.htaccess` (`bundle exec rake v7cms:htaccess`) to get the rule. `/__v7cms_server_error__` cannot be used as a redirect source, and the request log records the hand-back as status 500 with `handed-back`
+
+### Fixed
+- When the app cannot hand a 500 back (another server, or a `.htaccess` without the rule), it no longer sends the site's `error/500.shtml` or `error/500.php` as it is, with the includes or the PHP source unprocessed: only a plain `error/500.html` is sent that way, and otherwise the answer is the text `Internal Server Error`, now sent as `text/plain`
+
 ## [0.4.14] - 2026-12-29
 
 ### Added
