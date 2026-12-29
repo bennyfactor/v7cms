@@ -27,8 +27,7 @@ RSpec.describe 'Authentication Routes' do
         get '/auth/google_oauth2/callback'
 
         expect(last_response.status).to eq(403)
-        json = JSON.parse(last_response.body)
-        expect(json['error']).to include('Admin access not configured')
+        expect(last_response.content_type).to include('text/html')
       end
     end
 
@@ -71,8 +70,7 @@ RSpec.describe 'Authentication Routes' do
         }.not_to change(User, :count)
 
         expect(last_response.status).to eq(403)
-        json = JSON.parse(last_response.body)
-        expect(json['error']).to include('not authorized')
+        expect(last_response.body).to include('not an administrator')
       end
     end
 
@@ -91,20 +89,18 @@ RSpec.describe 'Authentication Routes' do
   end
 
   describe 'GET /auth/failure' do
-    it 'returns error message' do
+    it 'answers 401 with a page that links back to the sign-in page' do
       get '/auth/failure', { message: 'invalid_credentials' }
 
       expect(last_response.status).to eq(401)
-      data = JSON.parse(last_response.body)
-      expect(data['error']).to eq('invalid_credentials')
+      expect(last_response.content_type).to include('text/html')
+      expect(last_response.body).to include('href="/admin/"')
     end
 
-    it 'returns generic message if no specific error' do
-      get '/auth/failure'
+    it 'does not repeat the message from the address' do
+      get '/auth/failure', { message: '<script>alert(1)</script>' }
 
-      expect(last_response.status).to eq(401)
-      data = JSON.parse(last_response.body)
-      expect(data['error']).to eq('Authentication failed')
+      expect(last_response.body).not_to include('alert(1)')
     end
   end
 

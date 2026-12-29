@@ -171,7 +171,11 @@ module V7CMS
     # The same for a 401 an API request without a login gets from a browser that
     # asked for a page (see AuthHelper#halt_unauthorized).
     UNAUTHORIZED_HANDBACK_PATH = '/__v7cms_unauthorized__'
-    HANDBACK_PATHS = { 404 => NOT_FOUND_HANDBACK_PATH, 401 => UNAUTHORIZED_HANDBACK_PATH }.freeze
+    # And for the 403 a login the admin list refuses gets (see
+    # AuthHelper#halt_forbidden_login).
+    FORBIDDEN_HANDBACK_PATH = '/__v7cms_forbidden__'
+    HANDBACK_PATHS = { 404 => NOT_FOUND_HANDBACK_PATH, 401 => UNAUTHORIZED_HANDBACK_PATH,
+                       403 => FORBIDDEN_HANDBACK_PATH, }.freeze
     @htaccess_cache = {}
 
     class << self
@@ -223,7 +227,9 @@ module V7CMS
         content_type :html
         File.read(error_file)
       else
-        "Forbidden"
+        # A route that halted with a page of its own keeps it.
+        own = response.body.is_a?(Array) ? response.body.join : response.body.to_s
+        own.empty? ? "Forbidden" : own
       end
     end
 
@@ -665,18 +671,14 @@ module V7CMS
       admin_emails_raw = ENV['ADMIN_EMAILS']
 
       # Fail closed: reject if ADMIN_EMAILS not configured
-      if admin_emails_raw.nil? || admin_emails_raw.strip.empty?
-        halt 403, json({ error: 'Admin access not configured. Set ADMIN_EMAILS environment variable.' })
-      end
+      halt_forbidden_login if admin_emails_raw.nil? || admin_emails_raw.strip.empty?
 
       # Parse and normalize email list
       admin_emails = admin_emails_raw.split(',').map(&:strip)
       user_email = auth['info']['email']
 
       # Check if email is in whitelist
-      unless admin_emails.include?(user_email)
-        halt 403, json({ error: 'Your email is not authorized to access this admin panel.' })
-      end
+      halt_forbidden_login unless admin_emails.include?(user_email)
 
       # Email is authorized - create/update user with admin=true
       user = V7CMS::User.from_omniauth(auth)
@@ -697,8 +699,7 @@ module V7CMS
 
     # OAuth failure
     get '/auth/failure' do
-      error_message = params[:message] || 'Authentication failed'
-      halt 401, json({ error: error_message })
+      halt_login_failed
     end
 
     # CSRF token for the login forms: the OmniAuth request phase only accepts

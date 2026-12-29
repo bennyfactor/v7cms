@@ -126,6 +126,7 @@ module V7CMS
         {
           V7CMS::Application::NOT_FOUND_HANDBACK_PATH => 404,
           V7CMS::Application::UNAUTHORIZED_HANDBACK_PATH => 401,
+          V7CMS::Application::FORBIDDEN_HANDBACK_PATH => 403,
         }[location]
       end
 

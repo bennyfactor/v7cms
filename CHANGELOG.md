@@ -5,6 +5,12 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.13] - 2026-12-29
+
+### Fixed
+- **A login the admin list refuses now gets a page instead of a bare "Forbidden".** When the provider accepts an account that is not in `ADMIN_EMAILS` (or `ADMIN_EMAILS` is not set), the callback used to answer `403` with a JSON message. The callback is a navigation from the provider's site, and rack-protection replaces a JSON answer to such a request with the plain text `Forbidden`, so the message was never seen. The answer is now HTML with status 403. Under Apache, when the site has its own `error/403.*` page named in the generated `.htaccess`, the request is handed back through a third reserved path, `/__v7cms_forbidden__` (like the 401 and 404 hand-backs), and Apache serves the site's page; otherwise the app answers with a small built-in page that links back to the sign-in page. The page does not repeat the address that was refused, and the answer carries `Cache-Control: no-store`. Regenerate `.htaccess` (`bundle exec rake v7cms:htaccess`) to get the new rule; until then the built-in page is used. `/__v7cms_forbidden__` cannot be used as a redirect source, and the request log records the hand-back as status 403 with `handed-back`
+- **A sign-in that does not complete gets a page too.** `/auth/failure` (where the login library sends a provider error, or a sign-in whose state is missing or already used, for example after going back to the provider's account chooser) answered `401` with JSON, which was replaced by the same bare "Forbidden". It now answers `401` with HTML: the site's own `error/401.*` page through the 401 hand-back under Apache, or the built-in page that links to the sign-in page. The `message` from the address is no longer repeated in the answer
+
 ## [0.4.12] - 2026-12-27
 
 ### Changed
