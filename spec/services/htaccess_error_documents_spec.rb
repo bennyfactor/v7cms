@@ -42,7 +42,7 @@ RSpec.describe HtaccessGenerator, '.generate' do
 
   it 'ignores other files in error/ and a directory with an error page name' do
     error_file('index.shtml')
-    error_file('offline.html')
+    error_file('hotlinking.gif')
     FileUtils.mkdir_p(File.join(root, 'error', '403.html'))
 
     expect(error_documents).to eq(['ErrorDocument 404 /public/404.built'])
@@ -94,7 +94,7 @@ RSpec.describe HtaccessGenerator, '.generate' do
       rules = generated_lines.grep(/\ARewriteRule /)
       rules.first(rules.index(rule)).each do |line|
         pattern = line.split[1]
-        expect(path).not_to match(Regexp.new(pattern)), line unless pattern == '.*'
+        expect(path).not_to match(Regexp.new(pattern)), line unless ['.*', '^'].include?(pattern) # conditional rules
       end
     end
 
@@ -131,8 +131,8 @@ RSpec.describe HtaccessGenerator, '.generate' do
 
     it 'is matched by no rewrite rule before the one that reserves it' do
       rules = generated_lines.grep(/\ARewriteRule /)
-      # This one only applies after a RewriteCond on the OAuth path.
-      guarded = ['.*']
+      # These only apply after a RewriteCond: the OAuth path and the offline switch.
+      guarded = ['.*', '^']
 
       rules.first(rules.index(reserve_rule)).each do |rule|
         pattern = rule.split[1]

@@ -5,6 +5,11 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.16] - 2026-12-29
+
+### Added
+- **An offline switch.** `bundle exec rake v7cms:offline` creates `offline.flag` in the project root, and while that file exists Apache answers every request with `503` and the site's offline page; `bundle exec rake v7cms:online` removes the file. Apache does this by itself from the generated `.htaccess`, so the switch works when the app does not, and flipping it needs no restart and no new `.htaccess`. Only `error/` stays reachable while offline, so the page and its images load. The page is the site's `error/503.html`, `.shtml` or `.php` if it has one, otherwise `error/offline.html`; without either Apache answers with its own plain 503. The 503 carries `Retry-After: 3600`. Regenerate `.htaccess` once (`bundle exec rake v7cms:htaccess`) to get the rule; `v7cms:offline` says so when it is missing. The switch is Apache's: under another server the flag file changes nothing
+
 ## [0.4.15] - 2026-12-29
 
 ### Changed

@@ -7,6 +7,21 @@ RewriteEngine On
 {{ERROR_DOCUMENTS}}
 
 # ============================================================================
+# OFFLINE SWITCH
+# ============================================================================
+# While offline.flag exists in this folder (rake v7cms:offline creates it,
+# rake v7cms:online removes it), every request is answered 503 with the
+# site's offline page. Only error/ stays reachable, so that page and the
+# files it uses can load. This is the first rewrite rule: nothing else is
+# served while the site is offline. Retry-After tells crawlers the outage is
+# temporary; the second line covers the 503 served through an error page.
+RewriteCond %{DOCUMENT_ROOT}/offline.flag -f
+RewriteCond %{REQUEST_URI} !^/error/
+RewriteRule ^ - [R=503,L,E=V7CMS_OFFLINE:1]
+Header always set Retry-After "3600" env=V7CMS_OFFLINE
+Header always set Retry-After "3600" env=REDIRECT_V7CMS_OFFLINE
+
+# ============================================================================
 # ALLOW OAuth routes before security rules
 # ============================================================================
 # Allow all /auth/ paths to pass through to the application
@@ -16,7 +31,7 @@ RewriteRule .* - [L]
 # An error page is fetched by Apache itself when it answers with that status.
 # Stop here so no redirect or other rule applies to it, and so a site
 # that has not been built yet gets Apache's own plain 404 without a loop.
-RewriteRule ^(public/404\.built|error/(400|401|403|404|500)\.(html|shtml|php))$ - [L]
+RewriteRule ^(public/404\.built|error/offline\.html|error/(400|401|403|404|500|503)\.(html|shtml|php))$ - [L]
 
 # The path the app names when it hands a 404 back to Apache. It never exists:
 # answer 404 here, before a redirect, a file or any other rule can claim it.
