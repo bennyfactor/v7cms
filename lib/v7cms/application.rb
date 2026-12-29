@@ -171,7 +171,11 @@ module V7CMS
     # The same for a 401 an API request without a login gets from a browser that
     # asked for a page (see AuthHelper#halt_unauthorized).
     UNAUTHORIZED_HANDBACK_PATH = '/__v7cms_unauthorized__'
-    HANDBACK_PATHS = { 404 => NOT_FOUND_HANDBACK_PATH, 401 => UNAUTHORIZED_HANDBACK_PATH }.freeze
+    # And for the 403 a login the admin list refuses gets (see
+    # AuthHelper#halt_forbidden_login).
+    FORBIDDEN_HANDBACK_PATH = '/__v7cms_forbidden__'
+    HANDBACK_PATHS = { 404 => NOT_FOUND_HANDBACK_PATH, 401 => UNAUTHORIZED_HANDBACK_PATH,
+                       403 => FORBIDDEN_HANDBACK_PATH, }.freeze
     @htaccess_cache = {}
 
     class << self
@@ -216,6 +220,15 @@ module V7CMS
       if response.content_type&.include?('application/json')
         body = response.body
         return body.is_a?(Array) ? body.join : body.to_s
+      end
+
+      # A route that answers with a page of its own keeps it (a refused login,
+      # see AuthHelper#halt_forbidden_login): the site's 403 file is only right
+      # when Apache serves it, since read here its includes or PHP would go out
+      # unprocessed.
+      if env['v7cms.own_error_page']
+        own = response.body
+        return own.is_a?(Array) ? own.join : own.to_s
       end
 
       error_file = self.class.find_error_page(403)
@@ -665,18 +678,14 @@ module V7CMS
       admin_emails_raw = ENV['ADMIN_EMAILS']
 
       # Fail closed: reject if ADMIN_EMAILS not configured
-      if admin_emails_raw.nil? || admin_emails_raw.strip.empty?
-        halt 403, json({ error: 'Admin access not configured. Set ADMIN_EMAILS environment variable.' })
-      end
+      halt_forbidden_login if admin_emails_raw.nil? || admin_emails_raw.strip.empty?
 
       # Parse and normalize email list
       admin_emails = admin_emails_raw.split(',').map(&:strip)
       user_email = auth['info']['email']
 
       # Check if email is in whitelist
-      unless admin_emails.include?(user_email)
-        halt 403, json({ error: 'Your email is not authorized to access this admin panel.' })
-      end
+      halt_forbidden_login unless admin_emails.include?(user_email)
 
       # Email is authorized - create/update user with admin=true
       user = V7CMS::User.from_omniauth(auth)
@@ -697,8 +706,7 @@ module V7CMS
 
     # OAuth failure
     get '/auth/failure' do
-      error_message = params[:message] || 'Authentication failed'
-      halt 401, json({ error: error_message })
+      halt_login_failed
     end
 
     # CSRF token for the login forms: the OmniAuth request phase only accepts

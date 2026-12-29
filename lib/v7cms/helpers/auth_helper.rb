@@ -153,6 +153,63 @@ module V7CMS
       V7CMS::Application.site_error_page_wired?(401)
     end
 
+    # The page a refused login gets when the site has no 403 page of its own to
+    # hand to Apache. It does not repeat the address that was refused.
+    FORBIDDEN_LOGIN_PAGE = <<~HTML
+      <!DOCTYPE html>
+      <html lang="en">
+      <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <meta name="robots" content="noindex">
+      <title>Not an administrator</title>
+      </head>
+      <body style="font-family: sans-serif; max-width: 32rem; margin: 4rem auto; padding: 0 1rem;">
+      <h1>Not an administrator</h1>
+      <p>The account you signed in with is not an administrator of this site.</p>
+      <p><a href="/admin/">Sign in with a different account</a></p>
+      </body>
+      </html>
+    HTML
+
+    # Answers a login the provider accepted and the admin list refuses. The
+    # callback is a page a browser navigates to from the provider's site, so the
+    # answer is always HTML: a JSON body there is replaced by rack-protection
+    # with a bare "Forbidden". Under Apache with the site's own 403 page wired,
+    # the request is handed back (see hand_back_unauthorized?) and Apache serves
+    # that page with status 403.
+    def halt_forbidden_login
+      headers 'Cache-Control' => 'no-store'
+      if hand_back_forbidden?
+        halt 200, { 'Content-Type' => 'text/html;charset=utf-8',
+                    'Location' => V7CMS::Application::FORBIDDEN_HANDBACK_PATH, }, ''
+      end
+      env['v7cms.own_error_page'] = true
+      halt 403, { 'Content-Type' => 'text/html;charset=utf-8' }, FORBIDDEN_LOGIN_PAGE
+    end
+
+    # Answers a sign-in that did not complete (the provider reported an error,
+    # or the state of the flow was missing or already used). Like a refused
+    # login it is a page the browser navigates to from the provider's site, so
+    # it is always HTML: the site's 401 page through the hand-back, or the
+    # built-in page with its link back to the sign-in page. The provider's
+    # message is not repeated.
+    def halt_login_failed
+      headers 'Cache-Control' => 'no-store'
+      if hand_back_unauthorized?
+        halt 200, { 'Content-Type' => 'text/html;charset=utf-8',
+                    'Location' => V7CMS::Application::UNAUTHORIZED_HANDBACK_PATH, }, ''
+      end
+      halt 401, { 'Content-Type' => 'text/html;charset=utf-8' }, UNAUTHORIZED_PAGE
+    end
+
+    def hand_back_forbidden?
+      return false if request.env['v7cms.static_build']
+      return false unless request.env['SERVER_SOFTWARE'].to_s.include?('Apache')
+
+      V7CMS::Application.site_error_page_wired?(403)
+    end
+
     # Check for custom header to prevent CSRF on API requests
     def require_ajax_header
       # Temporarily disabled - debug why header isn't getting through

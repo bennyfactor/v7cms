@@ -21,6 +21,8 @@ module V7CMS
     NOT_FOUND_HANDBACK_PATH = '/__v7cms_not_found__'.freeze
     # The same for a 401 (Application::UNAUTHORIZED_HANDBACK_PATH).
     UNAUTHORIZED_HANDBACK_PATH = '/__v7cms_unauthorized__'.freeze
+    # And for a 403 (Application::FORBIDDEN_HANDBACK_PATH).
+    FORBIDDEN_HANDBACK_PATH = '/__v7cms_forbidden__'.freeze
 
     # Every short path this redirect had before a save since the last reported
     # commit. previous_changes only describes the last save, so a redirect moved
@@ -73,7 +75,8 @@ module V7CMS
 
       # /public is always reserved: the generated .htaccess rewrites to it
       # internally, so a redirect there can never be right.
-      reserved_paths |= ['/public', NOT_FOUND_HANDBACK_PATH, UNAUTHORIZED_HANDBACK_PATH]
+      reserved_paths |= ['/public', NOT_FOUND_HANDBACK_PATH, UNAUTHORIZED_HANDBACK_PATH,
+                         FORBIDDEN_HANDBACK_PATH,]
 
       errors.add(:short_path, "conflicts with reserved path") if reserved_paths.any? { |r| short_path == r || short_path.start_with?("#{r}/") }
     end
