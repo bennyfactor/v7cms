@@ -174,8 +174,10 @@ module V7CMS
     # And for the 403 a login the admin list refuses gets (see
     # AuthHelper#halt_forbidden_login).
     FORBIDDEN_HANDBACK_PATH = '/__v7cms_forbidden__'
+    # And for the 400 a path that is not valid UTF-8 gets from a browser.
+    BAD_REQUEST_HANDBACK_PATH = '/__v7cms_bad_request__'
     HANDBACK_PATHS = { 404 => NOT_FOUND_HANDBACK_PATH, 401 => UNAUTHORIZED_HANDBACK_PATH,
-                       403 => FORBIDDEN_HANDBACK_PATH, }.freeze
+                       403 => FORBIDDEN_HANDBACK_PATH, 400 => BAD_REQUEST_HANDBACK_PATH, }.freeze
     @htaccess_cache = {}
 
     class << self
@@ -271,10 +273,12 @@ module V7CMS
     # up too.
     # A server that does not decode the path (Puma) passes the encoded form,
     # which the routes decode themselves, so that form is checked as well.
+    # A browser gets the site's own 400 page when Apache can serve it (see
+    # AuthHelper#halt_bad_request).
     before do
       path = request.path_info.dup.force_encoding(Encoding::UTF_8)
       unless path.valid_encoding? && Rack::Utils.unescape_path(path).force_encoding(Encoding::UTF_8).valid_encoding?
-        halt 400, { 'content-type' => 'text/plain' }, "Bad Request\n"
+        halt_bad_request
       end
 
       env['PATH_INFO'] = path

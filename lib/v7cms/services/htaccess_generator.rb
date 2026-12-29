@@ -17,7 +17,7 @@ module V7CMS
 
     # Statuses Apache can answer by itself, and the extensions a site's own
     # error page may have, in order of preference (the app's order).
-    ERROR_DOCUMENT_CODES = %w[401 403 404 500].freeze
+    ERROR_DOCUMENT_CODES = %w[400 401 403 404 500].freeze
     ERROR_DOCUMENT_EXTENSIONS = %w[.html .shtml .php].freeze
     BUILT_NOT_FOUND_DOCUMENT = '/public/404.built'
 

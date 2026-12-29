@@ -203,6 +203,25 @@ module V7CMS
       halt 401, { 'Content-Type' => 'text/html;charset=utf-8' }, UNAUTHORIZED_PAGE
     end
 
+    # Answers a request the app cannot read at all. A browser (see
+    # prefers_html?) is handed back to Apache when the site's own 400 page is
+    # wired, as for a 401; everyone else, and every site without that page,
+    # gets the plain text answer. Nothing from the request is written back.
+    def halt_bad_request
+      if prefers_html? && hand_back_bad_request?
+        halt 200, { 'Content-Type' => 'text/html;charset=utf-8', 'Cache-Control' => 'no-store',
+                    'Location' => V7CMS::Application::BAD_REQUEST_HANDBACK_PATH, }, ''
+      end
+      halt 400, { 'content-type' => 'text/plain' }, "Bad Request\n"
+    end
+
+    def hand_back_bad_request?
+      return false if request.env['v7cms.static_build']
+      return false unless request.env['SERVER_SOFTWARE'].to_s.include?('Apache')
+
+      V7CMS::Application.site_error_page_wired?(400)
+    end
+
     def hand_back_forbidden?
       return false if request.env['v7cms.static_build']
       return false unless request.env['SERVER_SOFTWARE'].to_s.include?('Apache')

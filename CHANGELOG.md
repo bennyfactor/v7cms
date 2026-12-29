@@ -5,6 +5,11 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.14] - 2026-12-29
+
+### Added
+- **A site's own 400 page.** `error/400.html`, `.shtml` or `.php` is now picked up like the 401, 403, 404 and 500 pages: the generated `.htaccess` gets an `ErrorDocument 400` line for it, so Apache serves it for the 400s Apache answers itself. The app's own 400 for a path that is not valid UTF-8 (`/pages/%c0%af`) is handed back to Apache through a fourth reserved path, `/__v7cms_bad_request__`, when a browser asked (a `GET` or `HEAD` whose `Accept` lists `text/html` and not `application/json`) and the page is wired; everything else, and every site without the page, keeps the plain text `Bad Request`. The API's JSON 400s are unchanged. Regenerate `.htaccess` (`bundle exec rake v7cms:htaccess`) after adding the file. `/__v7cms_bad_request__` cannot be used as a redirect source, and the request log records the hand-back as status 400 with `handed-back`
+
 ## [0.4.13] - 2026-12-29
 
 ### Fixed
