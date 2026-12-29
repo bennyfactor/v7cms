@@ -11,7 +11,7 @@ module V7CMS
   class OfflineSwitch
     FLAG_NAME = 'offline.flag'
     # The condition the generated .htaccess tests (see htaccess.template).
-    RULE = %r{^\s*RewriteCond\s+%\{DOCUMENT_ROOT\}/#{Regexp.escape(FLAG_NAME)}\s+-f\s*$}
+    RULE = %r{\ARewriteCond\s+%\{DOCUMENT_ROOT\}/#{Regexp.escape(FLAG_NAME)}\s+-f\z}
 
     # This file is loaded by the rake tasks without the rest of the gem, so
     # that a site whose app no longer starts can still be switched: it must
@@ -50,9 +50,19 @@ module V7CMS
     # .htaccess generated before the switch existed does not, and the flag file
     # then changes nothing until the file is regenerated.
     def wired?
-      File.foreach(File.join(@project_root, '.htaccess')).any? { |line| line.match?(RULE) }
+      lines = File.readlines(File.join(@project_root, '.htaccess')).map(&:strip)
+      lines.each_index.any? { |index| lines[index].match?(RULE) && answers_unavailable?(lines, index + 1) }
     rescue SystemCallError, IOError
       false
+    end
+
+    private
+
+    # The condition only counts when the rule it belongs to answers 503: the
+    # next line that is not another condition, a comment or blank.
+    def answers_unavailable?(lines, from)
+      rule = lines.drop(from).find { |line| !line.empty? && !line.start_with?('#', 'RewriteCond') }
+      rule.to_s.match?(/\ARewriteRule\s+\S+\s+-\s+\[R=503[,\]]/)
     end
   end
 end

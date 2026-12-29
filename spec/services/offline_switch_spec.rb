@@ -60,6 +60,18 @@ RSpec.describe V7CMS::OfflineSwitch do
       expect(switch).to be_wired
     end
 
+    it 'is false when the condition is there but its rule is missing or commented out' do
+      write_htaccess("RewriteCond %{DOCUMENT_ROOT}/offline.flag -f\n# RewriteRule ^ - [R=503,L]\nRewriteRule ^x$ - [L]\n")
+      expect(switch).not_to be_wired
+      write_htaccess("RewriteCond %{DOCUMENT_ROOT}/offline.flag -f\n")
+      expect(switch).not_to be_wired
+    end
+
+    it 'is true for an indented block with a second condition' do
+      write_htaccess("  RewriteCond %{DOCUMENT_ROOT}/offline.flag -f\n  RewriteCond %{REQUEST_URI} !^/error/\n  RewriteRule ^ - [R=503,L]\n")
+      expect(switch).to be_wired
+    end
+
     it 'ignores the rule when it is commented out' do
       write_htaccess("# RewriteCond %{DOCUMENT_ROOT}/offline.flag -f\n")
       expect(switch).not_to be_wired
