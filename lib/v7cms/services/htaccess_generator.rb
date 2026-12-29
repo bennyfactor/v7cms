@@ -17,9 +17,12 @@ module V7CMS
 
     # Statuses Apache can answer by itself, and the extensions a site's own
     # error page may have, in order of preference (the app's order).
-    ERROR_DOCUMENT_CODES = %w[401 403 404 500].freeze
+    ERROR_DOCUMENT_CODES = %w[400 401 403 404 500 503].freeze
     ERROR_DOCUMENT_EXTENSIONS = %w[.html .shtml .php].freeze
     BUILT_NOT_FOUND_DOCUMENT = '/public/404.built'
+    # The page for the 503 of the offline switch when the site has no
+    # error/503.* of its own.
+    OFFLINE_DOCUMENT = '/error/offline.html'
 
     def self.generate
       new.generate
@@ -56,6 +59,7 @@ module V7CMS
     def build_error_documents_block
       documents = ERROR_DOCUMENT_CODES.to_h { |code| [code, site_error_document(code)] }
       documents['404'] ||= BUILT_NOT_FOUND_DOCUMENT
+      documents['503'] ||= OFFLINE_DOCUMENT if File.file?(File.join(V7CMS.project_root, OFFLINE_DOCUMENT))
 
       lines = [
         '# Error pages. A file the site keeps in error/ is served by Apache as it',

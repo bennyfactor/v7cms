@@ -5,6 +5,24 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.16] - 2026-12-29
+
+### Added
+- **An offline switch.** `bundle exec rake v7cms:offline` creates `offline.flag` in the project root, and while that file exists Apache answers every request with `503` and the site's offline page; `bundle exec rake v7cms:online` removes the file. Apache does this by itself from the generated `.htaccess`, so the switch works when the app does not, and flipping it needs no restart and no new `.htaccess`. Only `error/` stays reachable while offline, so the page and its images load. The page is the site's `error/503.html`, `.shtml` or `.php` if it has one, otherwise `error/offline.html`; without either Apache answers with its own plain 503. The 503 carries `Retry-After: 3600`. Regenerate `.htaccess` once (`bundle exec rake v7cms:htaccess`) to get the rule; `v7cms:offline` says so when it is missing. The two tasks load nothing of the app, and the switch is only a file: when Ruby or the bundle itself is broken, `touch offline.flag` and `rm offline.flag` in the project root do the same. The switch is Apache's: under another server the flag file changes nothing
+
+## [0.4.15] - 2026-12-29
+
+### Changed
+- **A request the app fails on is handed back to the site's own 500 page.** Under Apache, when the site has its own `error/500.*` named in the generated `.htaccess`, a 500 from the app is handed back through a fifth reserved path, `/__v7cms_server_error__` (answered `500` by a rewrite rule), and Apache serves the site's page with its server-side includes expanded, as it already did for a 500 of its own. API requests keep their own answer, and so does the static builder. Regenerate `.htaccess` (`bundle exec rake v7cms:htaccess`) to get the rule. `/__v7cms_server_error__` cannot be used as a redirect source, and the request log records the hand-back as status 500 with `handed-back`
+
+### Fixed
+- When the app cannot hand a 500 back (another server, or a `.htaccess` without the rule), it no longer sends the site's `error/500.shtml` or `error/500.php` as it is, with the includes or the PHP source unprocessed: only a plain `error/500.html` is sent that way, and otherwise the answer is the text `Internal Server Error`, now sent as `text/plain`
+
+## [0.4.14] - 2026-12-29
+
+### Added
+- **A site's own 400 page.** `error/400.html`, `.shtml` or `.php` is now picked up like the 401, 403, 404 and 500 pages: the generated `.htaccess` gets an `ErrorDocument 400` line for it, so Apache serves it for the 400s Apache answers itself. The app's own 400 for a path that is not valid UTF-8 (`/pages/%c0%af`) is handed back to Apache through a fourth reserved path, `/__v7cms_bad_request__`, when a browser asked (a `GET` or `HEAD` whose `Accept` lists `text/html` and not `application/json`) and the page is wired; everything else, and every site without the page, keeps the plain text `Bad Request`. The API's JSON 400s are unchanged. Either answer carries `Cache-Control: no-store`, and `Vary: Accept` on a `GET` or `HEAD`. Regenerate `.htaccess` (`bundle exec rake v7cms:htaccess`) after adding the file. `/__v7cms_bad_request__` cannot be used as a redirect source, and the request log records the hand-back as status 400 with `handed-back`
+
 ## [0.4.13] - 2026-12-29
 
 ### Fixed
