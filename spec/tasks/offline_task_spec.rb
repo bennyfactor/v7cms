@@ -3,6 +3,8 @@
 require 'spec_helper'
 require 'rake'
 require 'tmpdir'
+require 'open3'
+require 'rbconfig'
 
 RSpec.describe 'v7cms:offline and v7cms:online' do # rubocop:disable RSpec/DescribeClass
   let(:root) { Dir.mktmpdir('v7cms-offline-task') }
@@ -41,5 +43,21 @@ RSpec.describe 'v7cms:offline and v7cms:online' do # rubocop:disable RSpec/Descr
     V7CMS::OfflineSwitch.new(project_root: root).offline!
     expect { run('v7cms:online') }.to output(/online/).to_stdout
     expect(File.exist?(flag)).to be(false)
+  end
+
+  # A site whose app no longer starts must still be switchable.
+  it 'runs without loading the gem or the app' do
+    script = <<~RUBY
+      require 'rake'
+      load #{File.join(V7CMS.gem_root, 'lib/v7cms/tasks/v7cms.rake').inspect}
+      Rake::Task['v7cms:offline'].invoke
+      Rake::Task['v7cms:online'].invoke
+      abort 'the app was loaded' if defined?(V7CMS::Application) || defined?(Sinatra)
+      print File.exist?('offline.flag') ? 'still offline' : 'back online'
+    RUBY
+    output, status = Open3.capture2e(RbConfig.ruby, '-e', script, chdir: root)
+
+    expect(status).to be_success, output
+    expect(output).to include('The site is offline', 'back online')
   end
 end

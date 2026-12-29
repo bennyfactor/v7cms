@@ -2,6 +2,7 @@
 
 require 'fileutils'
 require_relative '../services/entry_script'
+require_relative '../services/offline_switch'
 
 namespace :v7cms do
   desc 'Generate initial project files for a v7cms installation'
@@ -293,9 +294,7 @@ namespace :v7cms do
 
   desc 'Take the site offline: Apache answers every request with 503 and the offline page'
   task :offline do
-    require 'v7cms'
-
-    switch = V7CMS::OfflineSwitch.new(project_root: V7CMS.project_root)
+    switch = V7CMS::OfflineSwitch.new(project_root: offline_switch_root)
     switch.offline!
     puts "The site is offline (#{switch.flag_path}). Bring it back with: rake v7cms:online"
     unless switch.wired?
@@ -306,10 +305,16 @@ namespace :v7cms do
 
   desc 'Bring the site back online after v7cms:offline'
   task :online do
-    require 'v7cms'
-
-    V7CMS::OfflineSwitch.new(project_root: V7CMS.project_root).online!
+    V7CMS::OfflineSwitch.new(project_root: offline_switch_root).online!
     puts 'The site is online.'
+  end
+
+  # The two tasks above load nothing of the app (not even `require 'v7cms'`),
+  # so a site whose app no longer starts can still be switched. The project
+  # root is the one the other tasks use when the gem is already loaded, and the
+  # current directory otherwise, which is its default.
+  def offline_switch_root
+    V7CMS.respond_to?(:project_root) ? V7CMS.project_root : Dir.pwd
   end
 
   desc 'Generate .htaccess file for Apache/FastCGI deployment'

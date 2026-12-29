@@ -13,7 +13,10 @@ module V7CMS
     # The condition the generated .htaccess tests (see htaccess.template).
     RULE = %r{^\s*RewriteCond\s+%\{DOCUMENT_ROOT\}/#{Regexp.escape(FLAG_NAME)}\s+-f\s*$}
 
-    def initialize(project_root: V7CMS.project_root)
+    # This file is loaded by the rake tasks without the rest of the gem, so
+    # that a site whose app no longer starts can still be switched: it must
+    # not depend on anything else in V7CMS.
+    def initialize(project_root:)
       @project_root = project_root
     end
 
