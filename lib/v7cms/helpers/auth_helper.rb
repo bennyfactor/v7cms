@@ -184,6 +184,7 @@ module V7CMS
         halt 200, { 'Content-Type' => 'text/html;charset=utf-8',
                     'Location' => V7CMS::Application::FORBIDDEN_HANDBACK_PATH, }, ''
       end
+      env['v7cms.own_error_page'] = true
       halt 403, { 'Content-Type' => 'text/html;charset=utf-8' }, FORBIDDEN_LOGIN_PAGE
     end
 

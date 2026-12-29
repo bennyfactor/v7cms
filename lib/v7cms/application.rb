@@ -222,14 +222,21 @@ module V7CMS
         return body.is_a?(Array) ? body.join : body.to_s
       end
 
+      # A route that answers with a page of its own keeps it (a refused login,
+      # see AuthHelper#halt_forbidden_login): the site's 403 file is only right
+      # when Apache serves it, since read here its includes or PHP would go out
+      # unprocessed.
+      if env['v7cms.own_error_page']
+        own = response.body
+        return own.is_a?(Array) ? own.join : own.to_s
+      end
+
       error_file = self.class.find_error_page(403)
       if error_file
         content_type :html
         File.read(error_file)
       else
-        # A route that halted with a page of its own keeps it.
-        own = response.body.is_a?(Array) ? response.body.join : response.body.to_s
-        own.empty? ? "Forbidden" : own
+        "Forbidden"
       end
     end
 

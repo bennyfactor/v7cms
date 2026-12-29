@@ -24,8 +24,22 @@ RSpec.describe 'The answer to a login the admin list refuses', type: :request do
 
   after { FileUtils.remove_entry(root) }
 
+  # The protection middleware the app leaves out in the test environment: it
+  # is what replaced the old JSON answers with a bare "Forbidden".
   def app
-    CMS
+    Rack::Builder.new do
+      use Rack::Protection, **V7CMS::Application::PROTECTION_OPTIONS
+      run CMS
+    end
+  end
+
+  def expect_built_in_refusal(response)
+    expect(response.status).to eq(403)
+    expect(response.headers['Location']).to be_nil
+    expect(response.content_type).to include('text/html')
+    expect(response.body).to include('not an administrator')
+    expect(response.body).to include('href="/admin/"')
+    expect(response.body).not_to include('#include')
   end
 
   def callback(env = {})
@@ -35,7 +49,11 @@ RSpec.describe 'The answer to a login the admin list refuses', type: :request do
 
   def wire_site_403_page
     FileUtils.mkdir_p(File.join(root, 'error'))
-    File.write(File.join(root, 'error', '403.shtml'), '<!--#include virtual="/head.html" -->keep out')
+    page = File.join(root, 'error', '403.shtml')
+    File.write(page, '<!--#include virtual="/head.html" -->keep out')
+    # The memoized file resolver still points at the real project.
+    allow(CMS).to receive(:find_error_page).and_call_original
+    allow(CMS).to receive(:find_error_page).with(403).and_return(page)
     HtaccessGenerator.generate
   end
 
@@ -90,15 +108,11 @@ RSpec.describe 'The answer to a login the admin list refuses', type: :request do
       File.write(htaccess_path, stale)
       File.utime(Time.now + 60, Time.now + 60, htaccess_path)
 
-      response = callback(apache)
-      expect(response.status).to eq(403)
-      expect(response.headers['Location']).to be_nil
+      expect_built_in_refusal(callback(apache))
     end
 
     it 'does not hand back outside Apache' do
-      response = callback('SERVER_SOFTWARE' => 'puma 6.4.0')
-      expect(response.status).to eq(403)
-      expect(response.headers['Location']).to be_nil
+      expect_built_in_refusal(callback('SERVER_SOFTWARE' => 'puma 6.4.0'))
     end
   end
 
