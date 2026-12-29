@@ -167,20 +167,31 @@ module V7CMS
     # Path Apache is asked to look up when the app hands a 404 back. It is not an
     # app prefix, not a vanity page path (underscores) and never a file.
     NOT_FOUND_HANDBACK_PATH = '/__v7cms_not_found__'
-    ERROR_DOCUMENT_404 = %r{^ErrorDocument 404 /error/404\.}
-    @htaccess_404_cache = {}
+
+    # The same for a 401 an API request without a login gets from a browser that
+    # asked for a page (see AuthHelper#halt_unauthorized).
+    UNAUTHORIZED_HANDBACK_PATH = '/__v7cms_unauthorized__'
+    HANDBACK_PATHS = { 404 => NOT_FOUND_HANDBACK_PATH, 401 => UNAUTHORIZED_HANDBACK_PATH }.freeze
+    @htaccess_cache = {}
 
     class << self
-      # Whether the generated .htaccess names the site's own 404 page. The file
-      # is read once per modification time; missing or unreadable means false.
-      def site_error_page_wired?
+      # Whether the generated .htaccess names the site's own error page for this
+      # status (404 or 401) AND has the rewrite rule that answers the hand-back
+      # path with that status. A .htaccess from before the rule was added has
+      # the error document alone, and a hand-back would end in a 404 page. The
+      # file is read once per modification time and status; missing or
+      # unreadable means false.
+      def site_error_page_wired?(code)
         path = File.join(V7CMS.project_root, '.htaccess')
         mtime = File.mtime(path)
-        cached = @htaccess_404_cache[path]
+        cached = @htaccess_cache[[path, code]]
         return cached[1] if cached && cached[0] == mtime
 
-        answer = File.foreach(path).any? { |line| line.match?(ERROR_DOCUMENT_404) }
-        @htaccess_404_cache[path] = [mtime, answer]
+        document = %r{^ErrorDocument #{Integer(code)} /error/#{Integer(code)}\.}
+        rule = %r{^RewriteRule\s+\^#{Regexp.escape(HANDBACK_PATHS.fetch(Integer(code)).delete_prefix('/'))}/\?\$\s+-\s+\[R=#{Integer(code)}[,\]]}
+        lines = File.readlines(path)
+        answer = lines.any? { |line| line.match?(document) } && lines.any? { |line| line.match?(rule) }
+        @htaccess_cache[[path, code]] = [mtime, answer]
         answer
       rescue SystemCallError, IOError
         false
@@ -254,6 +265,146 @@ module V7CMS
       end
 
       env['PATH_INFO'] = path
+    end
+
+    # Every path under /api/ needs an admin login unless it is listed here.
+    # Deny by default: a route added later is protected without anyone adding
+    # require_login to it (the per-route calls stay as a second lock). Keep this
+    # list short; every entry says why it is public.
+    PUBLIC_API_ROUTES = [
+      { verb: 'GET', path: '/api/auth/me',
+        why: 'the public pages\' admin bar and the admin app ask who is logged in; it answers "not logged in" itself' },
+      { verb: 'GET', path: '/api/auth/csrf',
+        why: 'the login forms need the token before a session exists' },
+      { verb: 'POST', path: '/api/auth/logout',
+        why: 'clearing the session and the admin marker cookie must work when the session has already expired' },
+      { verb: 'GET', path: '/api/posts/:id/comments',
+        why: 'public comments on published posts (comments.js)' },
+      { verb: 'POST', path: '/api/posts/:id/comments',
+        why: 'visitors submit comments on published posts (comments.js); reCAPTCHA and moderation apply' },
+    ].each { |entry| entry[:matcher] = Mustermann.new(entry[:path], **mustermann_opts) }.each(&:freeze).freeze
+
+    # Matches the path the router sees (see #routed_path), anchored at both ends,
+    # with the same Mustermann type and options Sinatra compiles routes with.
+    def self.public_api_route?(verb, path)
+      verb = 'GET' if verb.to_s.upcase == 'HEAD'
+      PUBLIC_API_ROUTES.any? { |entry| entry[:verb] == verb.to_s.upcase && !entry[:matcher].match(path).nil? }
+    rescue StandardError
+      false
+    end
+
+    # What is under /api, decided by the router's own matcher: a literal
+    # character in a Sinatra route also matches its percent-encoded form
+    # (/%61pi/settings reaches GET /api/settings), so a plain prefix test on the
+    # raw path would let those through. Built the way Sinatra builds routes.
+    API_PATTERNS = ['/api', '/api/*'].map { |path| Mustermann.new(path, **mustermann_opts) }.freeze
+
+    # Rounds of percent-decoding the second check makes before it gives up and
+    # treats the path as an API path.
+    API_DECODE_ROUNDS = 5
+
+    # The path the router matches routes against (Sinatra's process_route).
+    def routed_path
+      route = request.path_info
+      route = '/' if route.empty? && !settings.empty_path_info?
+      route = route[0..-2] if !settings.strict_paths? && route != '/' && route.end_with?('/')
+      route
+    end
+
+    # Whether this request is under /api, by either of two independent checks:
+    # the router's matcher, or the path percent-decoded until it stops changing.
+    # Over-matching only costs a 401 on a path that was no API route; anything
+    # that goes wrong counts as an API request.
+    def api_request?
+      return true if API_PATTERNS.any? { |pattern| pattern.match(routed_path) }
+
+      path = request.path_info
+      API_DECODE_ROUNDS.times do
+        return true if path == '/api' || path.start_with?('/api/')
+
+        decoded = Rack::Utils.unescape_path(path)
+        return false if decoded == path
+
+        path = decoded
+      end
+      true
+    rescue StandardError
+      true
+    end
+
+    # Every route the app defines under /api, for any verb, as the patterns the
+    # router matches with. Computed on first use, when all routes are defined,
+    # and kept: the route table does not change while the app runs. Walks the
+    # class and its parents the way Sinatra's dispatch does.
+    def self.api_route_matchers
+      @api_route_matchers ||= begin
+        klass = self
+        patterns = []
+        while klass.respond_to?(:routes)
+          klass.routes.each do |verb, routes|
+            next if verb == 'HEAD'
+
+            routes.map(&:first).each do |pattern|
+              path = pattern.to_s
+              patterns << pattern if path == '/api' || path.start_with?('/api/')
+            end
+          end
+          klass = klass.superclass
+        end
+        patterns.freeze
+      end
+    end
+
+    # Splits a path into the part after the leading slash the way the vanity
+    # catch-all does, so an encoded spelling names the same page.
+    VANITY_PATTERN = Mustermann.new('/*', **mustermann_opts)
+
+    # An old link to a published page whose address starts with api. The page is
+    # now served under /pages/, because /api is the admin API. The path must
+    # match no API route, so a page can never shadow one; only GET and HEAD.
+    def moved_page_for_api_path
+      return unless request.get? || request.head?
+      return if self.class.api_route_matchers.any? { |pattern| pattern.match(routed_path) }
+
+      splat = VANITY_PATTERN.params(routed_path)&.fetch('splat', nil)&.first
+      slug_path = strip_trailing_slash(splat.to_s)
+      return if slug_path.empty? || slug_path.include?('.')
+
+      resolve_page(slug_path)
+    rescue StandardError => e
+      # The redirect is a courtesy. If the lookup fails (the database is
+      # locked or down), the request still gets its 401.
+      warn "[v7cms] page lookup for an /api path failed: #{e.class}: #{e.message}"
+      nil
+    end
+
+    # Runs before route matching, so an unknown /api/ path is answered 401 too
+    # and the API does not reveal which routes exist. The one exception is an
+    # old link to a published page under /api, which goes to its new address
+    # (never cached, so a later change of the page is not masked).
+    before do
+      next unless api_request?
+      next if self.class.public_api_route?(request.request_method, routed_path)
+
+      unless logged_in? && current_user.admin?
+        page = moved_page_for_api_path
+        if page
+          headers 'Cache-Control' => 'no-store'
+          redirect page.public_path, 301
+        end
+      end
+      require_login
+    end
+
+    # Nothing a protected API route says may be stored by a cache, whatever the
+    # status. An after filter runs last (also for halts and error pages), so a
+    # route that sets its own cache_control cannot leave a protected response
+    # cacheable. The public routes keep what they send.
+    after do
+      next unless api_request?
+      next if self.class.public_api_route?(request.request_method, routed_path)
+
+      headers 'Cache-Control' => 'no-store'
     end
 
     # Handle vanity URL redirects (for non-Apache deployments like Docker/Rack)
@@ -2522,7 +2673,7 @@ module V7CMS
       elsif body.nil? || body.empty? || (body.is_a?(Array) && body.first.to_s.empty?)
         # Only set default 404 response if the route didn't already set a body
         # (This preserves custom 404 responses from halt 404, json(...))
-        if request_path.start_with?('/api/')
+        if api_request?
           content_type :json
           { error: 'Not found' }.to_json
         else
@@ -2541,13 +2692,13 @@ module V7CMS
     # Every condition for answering an HTML 404 by handing it to Apache, so no
     # route can forget one. See hand_back_not_found.
     def hand_back_not_found?
-      return false if request.path_info.start_with?('/api/')
+      return false if api_request?
       return false if response.content_type.to_s.include?('json')
       return false if env['v7cms.static_build']
       return false unless env['SERVER_SOFTWARE'].to_s.include?('Apache')
       return false if request.path_info == NOT_FOUND_HANDBACK_PATH
 
-      self.class.site_error_page_wired?
+      self.class.site_error_page_wired?(404)
     end
 
     # A 200 with a local Location makes Apache restart the request at that path,
@@ -2585,8 +2736,14 @@ module V7CMS
     # /404.html is answered by its route, never by a file in the public folder:
     # the builder's own request must render the page afresh, not copy a
     # public/404.html the site keeps for itself.
+    #
+    # Nor is a file ever served for an API request: Sinatra looks for a file
+    # before any `before` filter, so a public/api/posts would answer /api/posts
+    # without the login the filter asks for. The request goes on to the filter
+    # and the routes.
     def static!(*)
       return if request.path_info == '/404.html'
+      return if api_request?
 
       super
     end

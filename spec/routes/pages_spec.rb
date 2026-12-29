@@ -3,6 +3,14 @@ require_relative '../spec_helper'
 RSpec.describe 'Pages API', type: :request do
   let(:user) { User.create!(email: 'test@example.com', name: 'Test User', provider: 'google_oauth2', uid: '12345', admin: true) }
 
+  # Every API route needs a login by default; examples about the logged-out
+  # answer say so with `without_login`.
+  before { env 'rack.session', { user_id: user.id } }
+
+  def without_login
+    env 'rack.session', {}
+  end
+
   def app
     CMS
   end
@@ -194,7 +202,7 @@ RSpec.describe 'Pages API', type: :request do
       @child.publish!
     end
 
-    it 'returns only published pages when not logged in' do
+    it 'returns only published pages by default' do
       get '/api/pages'
       expect(last_response).to be_ok
 
@@ -290,7 +298,7 @@ RSpec.describe 'Pages API', type: :request do
         expect(web_dev['children'].first['depth']).to eq(2)
       end
 
-      it 'returns only published nested pages when not logged in' do
+      it 'returns only published nested pages by default' do
         get '/api/pages?nested=true'
         expect(last_response).to be_ok
 
@@ -405,9 +413,10 @@ RSpec.describe 'Pages API', type: :request do
       expect(last_response.status).to eq(404)
     end
 
-    it 'returns 404 for draft page when not logged in' do
+    it 'answers 401 for a draft page when not logged in' do
+      without_login
       get "/api/pages/#{@draft.id}"
-      expect(last_response.status).to eq(404)
+      expect(last_response.status).to eq(401)
     end
 
     it 'returns draft page when logged in' do
@@ -450,6 +459,7 @@ RSpec.describe 'Pages API', type: :request do
 
   describe 'POST /api/pages' do
     it 'requires authentication' do
+      without_login
       post '/api/pages', {}.to_json, { 'CONTENT_TYPE' => 'application/json', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest' }
       expect(last_response.status).to eq(401)
     end
@@ -543,6 +553,7 @@ RSpec.describe 'Pages API', type: :request do
     end
 
     it 'requires authentication' do
+      without_login
       put "/api/pages/#{@page.id}", {}.to_json, { 'CONTENT_TYPE' => 'application/json', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest' }
       expect(last_response.status).to eq(401)
     end
@@ -614,6 +625,7 @@ RSpec.describe 'Pages API', type: :request do
     end
 
     it 'requires authentication' do
+      without_login
       delete "/api/pages/#{@page.id}", {}, { 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest' }
       expect(last_response.status).to eq(401)
     end
@@ -778,6 +790,7 @@ RSpec.describe 'Pages API', type: :request do
 
   describe 'PUT /api/pages/:id/status' do
     it 'requires authentication' do
+      without_login
       page = Page.create!(title: 'Test', slug: 'test')
 
       put "/api/pages/#{page.id}/status", { status: 'published' }.to_json,
@@ -825,6 +838,7 @@ RSpec.describe 'Pages API', type: :request do
 
   describe 'POST /api/pages/:id/publish' do
     it 'requires authentication' do
+      without_login
       page = Page.create!(title: 'Test', slug: 'test')
 
       post "/api/pages/#{page.id}/publish", {},
@@ -863,6 +877,7 @@ RSpec.describe 'Pages API', type: :request do
 
   describe 'POST /api/pages/:id/unpublish' do
     it 'requires authentication' do
+      without_login
       page = Page.create!(title: 'Test', slug: 'test')
       page.publish!
 

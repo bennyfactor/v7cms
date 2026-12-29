@@ -29,6 +29,7 @@ Metrics/BlockLength:
     - 'spec/**/*'
     - 'lib/v7cms/tasks/**/*'
     - 'lib/tasks/**/*'
+    - 'app/docs/**/*'
     - '*.gemspec'
 
 Metrics/MethodLength:

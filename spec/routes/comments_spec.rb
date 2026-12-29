@@ -323,9 +323,15 @@ RSpec.describe 'Comments API' do
     end
 
     describe 'GET /api/comments/pending_count' do
-      it 'returns pending count without authentication' do
+      it 'requires authentication' do
+        get '/api/comments/pending_count'
+        expect(last_response.status).to eq(401)
+      end
+
+      it 'returns pending count when authenticated' do
         Comment.create!(post: test_post, author_name: 'Pending', author_email: 'pending@example.com', content: 'Pending', approved: false)
 
+        login_as(user)
         get '/api/comments/pending_count'
 
         expect(last_response).to be_ok

@@ -66,6 +66,45 @@ RSpec.describe HtaccessGenerator, '.generate' do
     expect(lines.index('ErrorDocument 404 /public/404.built')).to be > lines.index('RewriteEngine On')
   end
 
+  describe 'the path the app hands a 401 back to' do
+    let(:path) { V7CMS::Application::UNAUTHORIZED_HANDBACK_PATH.delete_prefix('/') }
+    let(:rule) { "RewriteRule ^#{path}/?$ - [R=401,L]" }
+
+    def generated_lines
+      V7CMS::Redirect.create!(short_path: '/old', target_path: '/pages/about')
+      described_class.generate
+      File.read(File.join(root, '.htaccess')).lines.map(&:strip)
+    end
+
+    it 'is the same in the app and in the redirect model, and differs from the 404 path' do
+      expect(V7CMS::Redirect::UNAUTHORIZED_HANDBACK_PATH).to eq(V7CMS::Application::UNAUTHORIZED_HANDBACK_PATH)
+      expect(V7CMS::Application::UNAUTHORIZED_HANDBACK_PATH).not_to eq(V7CMS::Application::NOT_FOUND_HANDBACK_PATH)
+    end
+
+    it 'is answered 401 before the redirects and the rule that sends requests to the app' do
+      lines = generated_lines
+      later = ['RewriteRule ^old/?$ /pages/about [R=301,L]', 'RewriteRule ^(.+)$ /public/$1 [L]',
+               'RewriteRule ^(.*)$ /index.fcgi/$1 [QSA,E=is_fcgi_request:1,L]',]
+
+      expect(lines.index(rule)).not_to be_nil
+      expect(later.map { |line| lines.index(line) }).to all(be > lines.index(rule))
+    end
+
+    it 'is matched by no rewrite rule before the one that reserves it' do
+      rules = generated_lines.grep(/\ARewriteRule /)
+      rules.first(rules.index(rule)).each do |line|
+        pattern = line.split[1]
+        expect(path).not_to match(Regexp.new(pattern)), line unless pattern == '.*'
+      end
+    end
+
+    it 'cannot be the source of a custom redirect' do
+      [V7CMS::Application::UNAUTHORIZED_HANDBACK_PATH, "#{V7CMS::Application::UNAUTHORIZED_HANDBACK_PATH}/x"].each do |short|
+        expect(V7CMS::Redirect.new(short_path: short, target_path: '/pages/about')).not_to be_valid
+      end
+    end
+  end
+
   describe 'the path the app hands a 404 back to' do
     let(:path) { V7CMS::Application::NOT_FOUND_HANDBACK_PATH.delete_prefix('/') }
     let(:reserve_rule) { "RewriteRule ^#{path}/?$ - [R=404,L]" }

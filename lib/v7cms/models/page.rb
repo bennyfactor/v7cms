@@ -27,6 +27,7 @@ module V7CMS
     validates :items_limit, numericality: { only_integer: true, greater_than: 0, less_than_or_equal_to: 100 }
     validates :position, numericality: { only_integer: true, greater_than_or_equal_to: 0 }
     validate :prevent_circular_reference
+    validate :reject_top_level_api_slug
     validates :hero_image_url, format: {
       with: URI::DEFAULT_PARSER.make_regexp(%w[http https]),
       message: 'must be a valid URL'
@@ -46,6 +47,16 @@ module V7CMS
     # Check if this page uses a layout template (vs static page.erb)
     def uses_layout_template?
       LAYOUT_PAGE_TYPES.include?(page_type)
+    end
+
+    # The address links to this page use. Every path under /api needs an admin
+    # login, so a page whose address starts with api is linked (and served) at
+    # /pages/<path>, where it is always available; any other page keeps its
+    # vanity address.
+    def public_path
+      path = full_slug_path.presence || slug
+      first_segment = path.to_s.split('/', 2).first
+      first_segment == 'api' ? "/pages/#{path}" : "/#{path}"
     end
 
     # The title visitors see: the published version's, so a title edited in
@@ -195,6 +206,17 @@ module V7CMS
       if descendant_ids.include?(parent_id)
         errors.add(:parent_id, 'cannot be a circular reference')
       end
+    end
+
+    # A top-level page called api would sit at /api, which belongs to the admin
+    # API. Pages that already have it stay editable: the check runs only when
+    # the slug or the parent changes. A child of such a page is fine, since it
+    # is not top-level and is linked under /pages.
+    def reject_top_level_api_slug
+      return unless slug == 'api' && parent_id.blank?
+      return unless new_record? || will_save_change_to_slug? || will_save_change_to_parent_id?
+
+      errors.add(:slug, "'api' is reserved for the admin API and cannot be used for a top-level page; choose another slug or put the page under a parent")
     end
 
     def version_metadata

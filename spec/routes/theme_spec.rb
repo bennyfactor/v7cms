@@ -3,8 +3,15 @@ require 'spec_helper'
 RSpec.describe 'Theme Routes' do
   let(:user) { User.create!(email: 'admin@example.com', provider: 'google_oauth2', uid: '12345', name: 'Admin', admin: true) }
 
+  # Every API route needs a login by default; examples about the logged-out
+  # answer say so with `without_login`.
+  def without_login
+    env 'rack.session', {}
+  end
+
   # Mock callbacks to prevent actual file generation during tests
   before do
+    env 'rack.session', { user_id: user.id }
     allow_any_instance_of(Theme).to receive(:regenerate_theme_css)
   end
 
@@ -18,10 +25,11 @@ RSpec.describe 'Theme Routes' do
       expect(data['theme']['primary_color']).to eq('#3b82f6')
     end
 
-    it 'works without authentication' do
+    it 'answers 401 for /api/theme without a login' do
+      without_login
       get '/api/theme'
 
-      expect(last_response).to be_ok
+      expect(last_response.status).to eq(401)
     end
 
     it 'includes all theme fields' do
@@ -59,6 +67,7 @@ RSpec.describe 'Theme Routes' do
   describe 'PUT /api/theme' do
     context 'when not logged in' do
       it 'returns 401 unauthorized' do
+        without_login
         put '/api/theme',
           { primary_color: '#ff0000' }.to_json,
           { 'CONTENT_TYPE' => 'application/json' }
@@ -185,6 +194,7 @@ RSpec.describe 'Theme Routes' do
   describe 'POST /api/theme/reset' do
     context 'when not logged in' do
       it 'returns 401 unauthorized' do
+        without_login
         post '/api/theme/reset', {}, { 'CONTENT_TYPE' => 'application/json' }
 
         expect(last_response.status).to eq(401)
@@ -241,10 +251,11 @@ RSpec.describe 'Theme Routes' do
       expect(html).to include('<body')
     end
 
-    it 'works without authentication' do
+    it 'answers 401 for /api/theme/preview without a login' do
+      without_login
       get '/api/theme/preview'
 
-      expect(last_response).to be_ok
+      expect(last_response.status).to eq(401)
     end
 
     it 'generates CSS based on current theme' do

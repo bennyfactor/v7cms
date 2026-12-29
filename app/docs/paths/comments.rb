@@ -125,6 +125,9 @@ class CommentPaths
       key :summary, 'List all comments (admin)'
       key :description, 'Returns all comments with full details. Requires authentication.'
       key :operationId, 'listAllComments'
+      security do
+        key :adminSession, []
+      end
       key :tags, ['Comments']
 
       parameter do
@@ -160,8 +163,11 @@ class CommentPaths
   swagger_path '/api/comments/pending_count' do
     operation :get do
       key :summary, 'Get pending comment count'
-      key :description, 'Returns the number of comments awaiting moderation'
+      key :description, 'Returns the number of comments awaiting moderation. Requires an admin login.'
       key :operationId, 'getPendingCount'
+      security do
+        key :adminSession, []
+      end
       key :tags, ['Comments']
 
       response 200 do
@@ -169,6 +175,14 @@ class CommentPaths
         content 'application/json' do
           schema do
             key :'$ref', :PendingCount
+          end
+        end
+      end
+      response 401 do
+        key :description, 'Unauthorized'
+        content 'application/json' do
+          schema do
+            key :'$ref', :Error
           end
         end
       end
@@ -180,6 +194,9 @@ class CommentPaths
       key :summary, 'Approve comment'
       key :description, 'Approve a comment for display. Requires authentication.'
       key :operationId, 'approveComment'
+      security do
+        key :adminSession, []
+      end
       key :tags, ['Comments']
 
       parameter do
@@ -224,6 +241,9 @@ class CommentPaths
       key :summary, 'Mark comment as spam'
       key :description, 'Mark a comment as spam. Requires authentication.'
       key :operationId, 'markCommentSpam'
+      security do
+        key :adminSession, []
+      end
       key :tags, ['Comments']
 
       parameter do
@@ -268,6 +288,9 @@ class CommentPaths
       key :summary, 'Delete comment'
       key :description, 'Permanently delete a comment. Requires authentication.'
       key :operationId, 'deleteComment'
+      security do
+        key :adminSession, []
+      end
       key :tags, ['Comments']
 
       parameter do

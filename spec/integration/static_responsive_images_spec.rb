@@ -61,6 +61,7 @@ RSpec.describe 'Responsive images in built pages', type: :request do
     it 'leaves stored content and the API unchanged' do
       post = V7CMS::Post.create!(title: 'Hello', slug: 'hello', content: html)
       post.publish!
+      env 'rack.session', { user_id: admin.id }
       get "/api/posts/#{post.id}"
 
       expect(last_response.status).to eq(200)

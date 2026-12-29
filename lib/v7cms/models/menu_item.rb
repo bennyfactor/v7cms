@@ -32,7 +32,7 @@ module V7CMS
     def href
       case link_type
       when 'page'
-        linkable ? "/#{linkable.full_slug_path}" : '#'
+        linkable ? linkable.public_path : '#'
       when 'post'
         linkable ? "/posts/#{linkable.slug}" : '#'
       when 'custom'

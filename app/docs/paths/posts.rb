@@ -8,14 +8,17 @@ class PostPaths
   swagger_path '/api/posts' do
     operation :get do
       key :summary, 'List posts'
-      key :description, 'Returns a paginated list of posts. By default returns only published posts. Authenticated users can include drafts.'
+      key :description, 'Returns a paginated list of posts. Requires an admin login. By default returns only published posts; set include_drafts to include unpublished ones.'
       key :operationId, 'listPosts'
+      security do
+        key :adminSession, []
+      end
       key :tags, ['Posts']
 
       parameter do
         key :name, :include_drafts
         key :in, :query
-        key :description, 'Include unpublished posts (requires authentication)'
+        key :description, 'Include unpublished posts'
         key :required, false
         schema do
           key :type, :boolean
@@ -60,12 +63,23 @@ class PostPaths
           end
         end
       end
+      response 401 do
+        key :description, 'Unauthorized'
+        content 'application/json' do
+          schema do
+            key :'$ref', :Error
+          end
+        end
+      end
     end
 
     operation :post do
       key :summary, 'Create post'
       key :description, 'Create a new blog post. Requires authentication.'
       key :operationId, 'createPost'
+      security do
+        key :adminSession, []
+      end
       key :tags, ['Posts']
 
       request_body do
@@ -107,8 +121,11 @@ class PostPaths
   swagger_path '/api/posts/{id}' do
     operation :get do
       key :summary, 'Get post'
-      key :description, 'Get a single post by ID or slug'
+      key :description, 'Get a single post by ID or slug. Requires an admin login.'
       key :operationId, 'getPost'
+      security do
+        key :adminSession, []
+      end
       key :tags, ['Posts']
 
       parameter do
@@ -129,6 +146,14 @@ class PostPaths
           end
         end
       end
+      response 401 do
+        key :description, 'Unauthorized'
+        content 'application/json' do
+          schema do
+            key :'$ref', :Error
+          end
+        end
+      end
       response 404 do
         key :description, 'Post not found'
         content 'application/json' do
@@ -143,6 +168,9 @@ class PostPaths
       key :summary, 'Update post'
       key :description, 'Update an existing post. Requires authentication.'
       key :operationId, 'updatePost'
+      security do
+        key :adminSession, []
+      end
       key :tags, ['Posts']
 
       parameter do
@@ -202,6 +230,9 @@ class PostPaths
       key :summary, 'Delete post'
       key :description, 'Delete a post. Requires authentication.'
       key :operationId, 'deletePost'
+      security do
+        key :adminSession, []
+      end
       key :tags, ['Posts']
 
       parameter do
@@ -246,6 +277,9 @@ class PostPaths
       key :summary, 'Update post status'
       key :description, 'Update the status of a post (draft or ready). Requires authentication.'
       key :operationId, 'updatePostStatus'
+      security do
+        key :adminSession, []
+      end
       key :tags, ['Posts']
 
       parameter do
@@ -313,6 +347,9 @@ class PostPaths
       key :summary, 'Publish post'
       key :description, 'Publish a post, creating a new version. Requires authentication.'
       key :operationId, 'publishPost'
+      security do
+        key :adminSession, []
+      end
       key :tags, ['Posts']
 
       parameter do
@@ -365,6 +402,9 @@ class PostPaths
       key :summary, 'Unpublish post'
       key :description, 'Unpublish a post, removing it from public view. Requires authentication.'
       key :operationId, 'unpublishPost'
+      security do
+        key :adminSession, []
+      end
       key :tags, ['Posts']
 
       parameter do
