@@ -208,8 +208,11 @@ module V7CMS
     # wired, as for a 401; everyone else, and every site without that page,
     # gets the plain text answer. Nothing from the request is written back.
     def halt_bad_request
+      # The answer depends on Accept, and no cache should keep it either way.
+      headers 'Cache-Control' => 'no-store'
+      headers 'Vary' => 'Accept' if request.get? || request.head?
       if prefers_html? && hand_back_bad_request?
-        halt 200, { 'Content-Type' => 'text/html;charset=utf-8', 'Cache-Control' => 'no-store',
+        halt 200, { 'Content-Type' => 'text/html;charset=utf-8',
                     'Location' => V7CMS::Application::BAD_REQUEST_HANDBACK_PATH, }, ''
       end
       halt 400, { 'content-type' => 'text/plain' }, "Bad Request\n"

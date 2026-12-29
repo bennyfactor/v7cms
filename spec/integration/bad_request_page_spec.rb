@@ -72,6 +72,14 @@ RSpec.describe "The site's own 400 page", type: :request do
       expect(text).to eq('')
     end
 
+    it 'is not stored and varies with Accept, whichever answer it is' do
+      [apache.merge(browser), apache].each do |env|
+        _, headers, = call(BAD_PATH, env)
+        expect(headers['cache-control']).to eq('no-store')
+        expect(headers['vary'].to_s).to include('Accept')
+      end
+    end
+
     it 'does the same for HEAD' do
       status, headers, = call(BAD_PATH, apache.merge(browser), method: 'HEAD')
       expect(status).to eq(200)
