@@ -22,6 +22,13 @@ RSpec.describe 'Video embeds', type: :request do
 
       expect(toolbars.map { |toolbar| toolbar.include?("'video'") }).to eq([true, true])
     end
+
+    # getText() leaves embeds out, so a post that is only a video has no text.
+    it 'accept content that is only a picture or a video' do
+      checks = script.scan(/if \(!text && !this\.quill(?:Page)?Instance\.root\.querySelector\('img, iframe'\)\)/)
+
+      expect(checks.length).to eq(2)
+    end
   end
 
   describe 'a published post with a player in it' do
@@ -32,16 +39,16 @@ RSpec.describe 'Video embeds', type: :request do
       Nokogiri::HTML(last_response.body)
     end
 
-    it 'keeps the player as an element, not as text' do
+    it 'keeps the player as an element, not as text, and loads it lazily' do
       frame = page.at('.prose iframe.ql-video')
 
-      expect(frame && frame['src']).to eq('https://www.youtube.com/embed/abc123')
+      expect(frame && [frame['src'], frame['loading']]).to eq(['https://www.youtube.com/embed/abc123', 'lazy'])
     end
 
-    it 'styles the player to fill the column at 16:9' do
+    it 'styles the player to fill its column at 16:9, whichever layout prints it' do
       styles = page.css('style').map(&:text).join
 
-      rule = styles[/\.prose iframe\.ql-video\s*\{([^}]*)\}/m, 1].to_s
+      rule = styles[/^\s*iframe\.ql-video\s*\{([^}]*)\}/m, 1].to_s
 
       expect(rule).to include('width: 100%;').and include('aspect-ratio: 16 / 9;')
     end

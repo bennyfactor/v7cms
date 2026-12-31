@@ -33,15 +33,14 @@ module V7CMS
     }imx
 
     # Returns the html with srcset, sizes, loading and decoding added to each
-    # qualifying <img>. Only those tags change: every other byte, and every
-    # image that does not qualify, comes back exactly as given.
+    # qualifying <img>, and loading="lazy" added to each <iframe> (a video
+    # player) that does not say how to load. Only those tags change: every
+    # other byte, and every tag that does not qualify, comes back exactly as
+    # given.
     def responsive_content(html)
-      return html if html.nil? || !html.match?(/<img/i) || !html.include?(UPLOAD_PREFIX)
+      return html if html.nil?
 
-      candidates = image_tags(html).filter_map { |at, text| (info = image_info(text)) && [at, text, *info] }
-      return html if candidates.empty?
-
-      rewrite(html, candidates)
+      lazy_frames(responsive_images(html))
     end
 
     # { srcset:, sizes: } for a single upload URL (the page hero image), or nil.
@@ -61,6 +60,28 @@ module V7CMS
 
     private
 
+    def responsive_images(html)
+      return html if !html.match?(/<img/i) || !html.include?(UPLOAD_PREFIX)
+
+      candidates = start_tags(html, 'img').filter_map { |at, text| (info = image_info(text)) && [at, text, *info] }
+      candidates.empty? ? html : rewrite(html, candidates)
+    end
+
+    # A player off screen costs nothing until the reader scrolls near it.
+    def lazy_frames(html)
+      return html unless html.match?(/<iframe/i)
+
+      out = html.dup
+      start_tags(html, 'iframe').reverse_each do |at, text|
+        node = Nokogiri::HTML::DocumentFragment.parse(text).at('iframe')
+        next if node.nil? || node.attribute_nodes.any? { |a| a.name.casecmp?('loading') }
+
+        tail = text[%r{\s*(?:(?<=["'\s])/)?>\z}]
+        out[at, text.length] = "#{text[0...-tail.length]} loading=\"lazy\"#{tail}"
+      end
+      out == html ? html : out
+    end
+
     # The box is object-cover and as wide as the column (at most CONTENT_WIDTH),
     # so to fill it the image must be as wide as the box and as wide as the
     # box's height scaled by the image's proportions. a and b are that second
@@ -72,20 +93,21 @@ module V7CMS
         "max(#{CONTENT_WIDTH}px, #{b}px)"
     end
 
-    # [offset, text] of each <img> tag that is real markup. Every other tag is
-    # consumed whole, so text inside its attributes is never looked at. A stray
-    # quote in an unquoted value of an <img> can make a match swallow later
-    # tags; such a match (one with a "<" after its first character) is not a
-    # single tag, so scanning resumes right after its "<img" instead.
-    def image_tags(html)
+    # [offset, text] of each start tag of that name (img, iframe) that is real
+    # markup. Every other tag is consumed whole, so text inside its attributes
+    # is never looked at. A stray quote in an unquoted value of such a tag can
+    # make a match swallow later tags; such a match (one with a "<" after its
+    # first character) is not a single tag, so scanning resumes right after its
+    # "<name" instead.
+    def start_tags(html, name)
       found = []
       pos = 0
       while (match = SCAN.match(html, pos))
         text = match[:tag]
-        image = text && match[:name].casecmp?('img')
-        stray = image && text.index('<', 1)
-        pos = stray ? match.begin(0) + 4 : match.end(0)
-        found << [match.begin(:tag), text] if image && !stray
+        wanted = text && match[:name].casecmp?(name)
+        stray = wanted && text.index('<', 1)
+        pos = stray ? match.begin(0) + name.length + 1 : match.end(0)
+        found << [match.begin(:tag), text] if wanted && !stray
       end
       found
     end
