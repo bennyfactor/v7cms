@@ -5,6 +5,11 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-12-30
+
+### Added
+- **A video button in the post and page editors.** Paste a YouTube or Vimeo link and the editor inserts the player (a link to a watch page is turned into the player's address). Until now the only thing to try was pasting the player's `<iframe>` code, which the editor stores as visible text, so the page showed the code and no video. A post or page whose only content is a video or a picture can now be saved (the editors used to answer "Content is required" because such content has no text). On the public page a player from the button fills its column at 16:9 in every layout, and every `<iframe>` in a post or page gets `loading="lazy"` when the page is rendered (unless it already has a `loading` attribute), so a player is not fetched until the reader scrolls near it. A post that already shows pasted code has to be edited once: delete the code and insert the video with the button
+
 ## [0.5.0] - 2026-12-30
 
 ### Changed

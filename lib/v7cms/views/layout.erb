@@ -53,6 +53,15 @@
       header.bg-white, footer.bg-white, article.bg-white {
         background-color: var(--color-background) !important;
       }
+
+      /* A player from the editor's video button fills its column at 16:9 */
+      iframe.ql-video {
+        display: block;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 16 / 9;
+        border: 0;
+      }
     </style>
 
     <% if @description.to_s.strip != "" %>

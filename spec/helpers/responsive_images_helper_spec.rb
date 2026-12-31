@@ -485,4 +485,53 @@ RSpec.describe V7CMS::ResponsiveImagesHelper do
       expect(host.responsive_srcset("/upload/#{key}")).to be_nil
     end
   end
+
+  describe 'players (iframes)' do
+    let(:frame) { '<iframe class="ql-video" frameborder="0" allowfullscreen="true" src="https://www.youtube.com/embed/abc"></iframe>' }
+
+    it 'makes an iframe load only when it is scrolled near, changing nothing else' do
+      html = "<p>Before</p>#{frame}<p>After</p>"
+
+      expect(host.responsive_content(html)).to eq(html.sub('"></iframe>', '" loading="lazy"></iframe>'))
+    end
+
+    it 'leaves an iframe that already says how to load as it is' do
+      html = frame.sub('<iframe', '<iframe loading="eager"')
+
+      expect(host.responsive_content(html)).to equal(html)
+    end
+
+    it 'leaves iframe code that is text, a comment or inside a script as it is' do
+      html = "<p>&lt;iframe src=\"x\"&gt;</p><!-- #{frame} --><script>var a = '#{frame}';</script><p title='<iframe src=x>'>t</p>"
+
+      expect(host.responsive_content(html)).to equal(html)
+    end
+
+    it 'leaves an iframe whose srcdoc holds markup, and the markup in it, as they are' do
+      html = %(<iframe srcdoc="<iframe src='https://www.youtube.com/embed/abc'></iframe>"></iframe>#{frame})
+
+      expect(host.responsive_content(html)).to eq(html.sub(%r{"></iframe>\z}, '" loading="lazy"></iframe>'))
+    end
+
+    it 'does not take text between an iframe and its end tag for a tag' do
+      html = '<iframe src="/player">Example: <iframe src="/example"></iframe><p>After</p>'
+
+      expect(host.responsive_content(html)).to eq(html.sub('src="/player">', 'src="/player" loading="lazy">'))
+    end
+
+    it 'treats everything after an iframe with no end tag as its text' do
+      html = '<iframe src="/player">Example: <iframe src="/example">'
+
+      expect(host.responsive_content(html)).to eq(html.sub('src="/player">', 'src="/player" loading="lazy">'))
+    end
+
+    it 'handles images and iframes in the same content' do
+      touch_widths
+      V7CMS::Asset.create!(filename: 'photo.jpg', original_filename: 'photo.jpg', content_type: 'image/jpeg',
+                           file_size: 10, storage_key: key, width: 1600, height: 900)
+      out = host.responsive_content(%(<p><img src="/upload/#{key}"></p>#{frame}))
+
+      expect(out).to include('srcset=').and include('" loading="lazy"></iframe>')
+    end
+  end
 end
