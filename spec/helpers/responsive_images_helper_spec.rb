@@ -519,6 +519,12 @@ RSpec.describe V7CMS::ResponsiveImagesHelper do
       expect(host.responsive_content(html)).to eq(html.sub('src="/player">', 'src="/player" loading="lazy">'))
     end
 
+    it 'treats everything after an iframe with no end tag as its text' do
+      html = '<iframe src="/player">Example: <iframe src="/example">'
+
+      expect(host.responsive_content(html)).to eq(html.sub('src="/player">', 'src="/player" loading="lazy">'))
+    end
+
     it 'handles images and iframes in the same content' do
       touch_widths
       V7CMS::Asset.create!(filename: 'photo.jpg', original_filename: 'photo.jpg', content_type: 'image/jpeg',
