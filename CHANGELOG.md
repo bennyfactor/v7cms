@@ -5,6 +5,12 @@ All notable changes to v7cms will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-30
+
+### Changed
+- **The gem now requires Sinatra 4.2 and Rack 3.** The gemspec asked for `sinatra ~> 3.0` and `rack-protection ~> 3.0`, so a site that installed the gem ran Sinatra 3.2 on Rack 2.2 while the gem's own tests ran on Sinatra 4.2. Both pins are now `~> 4.2`, which takes a site past CVE-2024-21510 and CVE-2025-61921 in Sinatra and GHSA-vvhm-j6m8-64cw and GHSA-pf75-2v58-7mxg in rack-protection. `rackup` is a new runtime dependency, because Rack 3 no longer ships the `rackup` command a site uses to start a local server. Nothing in the app's behaviour is meant to change
+- **Upgrading a site:** change the pin in the site's `Gemfile` to `~> 0.5.0`, run `bundle update v7cms` and restart. Under FastCGI the entry script must be the one that uses `V7CMS::FastCGI` (marked `v7cms-entry-script: 2`, made by 0.4.11 or later): Rack 3 has no FastCGI handler of its own, and an older script stops at start-up. Sign-in sessions may not carry over, so expect to sign in again. To go back, restore the previous `Gemfile` and `Gemfile.lock` and restart; the entry script works with both
+
 ## [0.4.16] - 2026-12-29
 
 ### Added
