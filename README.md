@@ -1,7 +1,7 @@
 # v7cms
 
 [![Ruby](https://img.shields.io/badge/Ruby-3.4-red?logo=ruby)](https://www.ruby-lang.org/)
-[![Sinatra](https://img.shields.io/badge/Sinatra-3.0-lightgrey?logo=ruby)](https://sinatrarb.com/)
+[![Sinatra](https://img.shields.io/badge/Sinatra-4.2-lightgrey?logo=ruby)](https://sinatrarb.com/)
 [![License: EUPL-1.2](https://img.shields.io/badge/License-EUPL--1.2-blue.svg)](https://opensource.org/licenses/EUPL-1.2)
 [![Tests](https://img.shields.io/badge/Tests-1213%20passing-brightgreen)](spec/)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)

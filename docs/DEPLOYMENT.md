@@ -313,7 +313,7 @@ The new `index.fcgi` keeps the old one's owner and group (a server that runs scr
 
 **Uploads.** Form uploads were checked through the handler at 6 MB (multipart, under Apache mod_fcgid with the `fcgi` gem, on Rack 2.2 and Rack 3.2); the request body is read into a temporary file as the app asks for it.
 
-A script newer than the installed gem falls back to Rack's own handler when Rack has one (Rack 2), and otherwise stops with a message to upgrade the gem.
+A script newer than the installed gem falls back to Rack's own handler when Rack has one (Rack 2), and otherwise stops with a message to upgrade the gem. From 0.5.0 the gem requires Sinatra 4.2 and Rack 3, so the script must be this one (marked `v7cms-entry-script: 2`): refresh an older `index.fcgi` before upgrading the gem past 0.4.
 
 ---
 
