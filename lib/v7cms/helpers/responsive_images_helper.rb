@@ -99,6 +99,12 @@ module V7CMS
     # make a match swallow later tags; such a match (one with a "<" after its
     # first character) is not a single tag, so scanning resumes right after its
     # "<name" instead.
+    #
+    # An <iframe> is handled more carefully, because a "<" inside it can be
+    # legitimate (srcdoc holds markup) and what follows its start tag is text,
+    # not markup: one with a "<" in it is left alone as a whole, and scanning
+    # resumes at its end tag either way, so nothing inside an iframe is taken
+    # for a tag.
     def start_tags(html, name)
       found = []
       pos = 0
@@ -106,10 +112,17 @@ module V7CMS
         text = match[:tag]
         wanted = text && match[:name].casecmp?(name)
         stray = wanted && text.index('<', 1)
-        pos = stray ? match.begin(0) + name.length + 1 : match.end(0)
         found << [match.begin(:tag), text] if wanted && !stray
+        pos = scan_from(html, match, name, wanted, stray)
       end
       found
+    end
+
+    def scan_from(html, match, name, wanted, stray)
+      return match.end(0) unless wanted
+      return html.index(%r{</iframe\s*>}i, match.end(0)) || match.end(0) if name.casecmp?('iframe')
+
+      stray ? match.begin(0) + name.length + 1 : match.end(0)
     end
 
     def rewrite(html, candidates)

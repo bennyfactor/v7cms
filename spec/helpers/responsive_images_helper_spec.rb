@@ -507,6 +507,18 @@ RSpec.describe V7CMS::ResponsiveImagesHelper do
       expect(host.responsive_content(html)).to equal(html)
     end
 
+    it 'leaves an iframe whose srcdoc holds markup, and the markup in it, as they are' do
+      html = %(<iframe srcdoc="<iframe src='https://www.youtube.com/embed/abc'></iframe>"></iframe>#{frame})
+
+      expect(host.responsive_content(html)).to eq(html.sub(%r{"></iframe>\z}, '" loading="lazy"></iframe>'))
+    end
+
+    it 'does not take text between an iframe and its end tag for a tag' do
+      html = '<iframe src="/player">Example: <iframe src="/example"></iframe><p>After</p>'
+
+      expect(host.responsive_content(html)).to eq(html.sub('src="/player">', 'src="/player" loading="lazy">'))
+    end
+
     it 'handles images and iframes in the same content' do
       touch_widths
       V7CMS::Asset.create!(filename: 'photo.jpg', original_filename: 'photo.jpg', content_type: 'image/jpeg',
